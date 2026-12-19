@@ -1,0 +1,14 @@
+'use strict';
+const fs=require('node:fs'), crypto=require('node:crypto'), {parse,rig}=require('../vehicle-render.js');
+const [filename,out,expected]=process.argv.slice(2);
+if(!filename||!out)throw Error('Usage: node tools/compile-vehicle.cjs authored-sedan.glb vehicle-model.js [validated-sha256]');
+const b=fs.readFileSync(filename), sha=crypto.createHash('sha256').update(b).digest('hex');
+if(expected&&expected.toLowerCase()!==sha)throw Error('GLB does not match the validated sedan hash.');
+if(b.length>12*1024*1024)throw Error('Choose the compact uncompressed gameplay export; sedan GLB exceeds 12 MiB.');
+const m=parse(b), r=rig(m);
+const tris=m.parts.reduce((n,p)=>n+(p.idx?.length||p.pos.length/3)/3,0);
+if(!m.root||tris>90000||Object.keys(r.pivots).length!==4||r.bbox.max[2]-r.bbox.min[2]<3.8||r.bbox.max[2]-r.bbox.min[2]>5.8)throw Error('Sedan does not match the four-wheel gameplay export profile.');
+const pieces=b.toString('base64').match(/.{1,16384}/g).map(x=>'  "'+x+'"');
+const header='/* Generated locally from original Night Shift Sedan GLB, SHA-256 '+sha+' */\n';
+fs.writeFileSync(out,header+'(globalThis.Midnight || (globalThis.Midnight={})).SedanGLB = [\n'+pieces.join(',\n')+'\n].join("");\n',{flag:'wx'});
+console.log(JSON.stringify({sha,bytes:b.length,parts:m.parts.length,tris,textures:m.images.length,pivots:r.pivots,bounds:r.bbox}));

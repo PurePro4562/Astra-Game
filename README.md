@@ -1,56 +1,83 @@
-# Night Shift: Port Mercer
+# Night Shift: Roofline
 
-A playable, single-player browser foundation for **Astra-Game**. Drive a borrowed coupe through a rainy harbor district, collect one neon sign and choose who gets it. Take the licensed receiver’s payout, or take the venue’s after-hours offer and accept the citation and loss of reputation. Every credit is fictional.
+A single-player WebGL traversal playground: launch from an authored Midtown rooftop, swing from actual building ledges, and explore connected, deterministically streamed neighborhoods. The original Times Square delivery game is still available from the title and pause menus.
 
 ## Play
 
-**Double-click `index.html`** in the project folder. The game uses ordinary scripts, so you do not need a web server, account, installer, API key or internet connection after cloning. Click **Clock in**. This is a playable original slice, not a finished 3D open-world game.
+For the detailed Blender city, use **npm start** and open **http://127.0.0.1:4173/** in a WebGL2 browser. Choose **Take to the roofs** or **Delivery shift**. The city switches to the detailed meshes once both local files load. Opening index.html directly uses the lightweight city, as does adding `?lite` to the server URL. **classic.html** is the original 2D edition.
 
-For local development with Node 18+:
+For local development with Node.js 18+:
 
 ```sh
 npm test
 npm start
 ```
 
-Open **http://127.0.0.1:4173/**. No `npm install` is required. To change ports, use `node tools/serve.cjs 4174`. Stop the server with Ctrl+C. It binds to loopback and has a public-file allowlist; it is not intended as a production server.
+Open **http://127.0.0.1:4173/**. No npm dependencies. Stop the server with Ctrl+C. It serves only explicit public game files on loopback.
 
-## Your first shift
+## Three.js environment
 
-1. The coupe starts on Lamp Street pointing east. Follow the **gold arcade marker** on the north-up minimap, brake near Idle Hour Arcade and press **E** to load the sign.
-2. Press **1** for the Port Receiver or **2** for the Velvet Room. You can change the target en route. The destination where you actually stop and hand over the sign determines the receipt.
-3. A licensed delivery pays **180 CR, +2 rep**. After hours pays **300 CR minus a 65 CR citation, −1 rep**. Either route deducts vehicle repairs; a clean handoff pays more.
-4. At the receipt, choose **New shift** or **Free drive**. The next contract starts fresh; your shift totals persist in this session only. Reload to reset.
+The two compressed models in the game folder come from **Astra-Game-Art/Roofline Midtown**. Three.js places them at (414, 0, 462) with a scale of five. Buildings and streets share depth with the existing player, vehicle and swing line. A half-resolution mirrored camera supplies wet asphalt reflections. A quarter-resolution pass picks up bright signage for bloom. The original collision boxes and streaming system remain active. Rooftop equipment and sidewalk props have no individual colliders.
 
-| Input | Action |
-|---|---|
-| W / Up | Accelerate |
-| S / Down | Brake; continue holding after stopping to reverse |
-| A/D or Left/Right | Steer; reverse changes steering direction naturally |
-| Space | Handbrake |
-| E | Interact at the marked stop; in free drive accept a new shift |
-| 1 / 2 | Set the delivery navigation marker |
-| R | Recover to the closest street without clearing the job |
-| Esc / P | Pause and resume |
+The checked-in bundle runs offline. To rebuild it, install the development tools locally and run the following from Astra-Game.
 
-Touch devices show steering, accelerator, brake and use buttons. Use two fingers to steer and accelerate. Switching away pauses the simulation.
+```sh
+npm install --no-save --package-lock=false three@0.187.0 meshoptimizer@1.3.0 esbuild@0.28.2 gltfpack@1.3.0 sharp
+# Optional asset rebuild with the sibling art sources
+blender -b "../Astra-Game-Art/Roofline Midtown/Roofline.blend" -P "../Astra-Game-Art/Roofline Midtown/haven.py"
+node tools/haven-pack.cjs
+npx esbuild tools/atmosphere.js --bundle --minify --outfile=atmosphere3d.js
+npx gltfpack -i "../Astra-Game-Art/Roofline Midtown/Haven/Buildings.glb" -o Buildings.glb -cc -kn -km -ke -vp 16 -vt 16
+npx gltfpack -i "../Astra-Game-Art/Roofline Midtown/Haven/Streets.glb" -o Streets.glb -cc -kn -km -ke -vp 16 -vt 16
+```
 
-## Project layout
+## Rooftop controls
 
-| File | Owner boundary / purpose |
-|---|---|
-| `world.js` | District coordinates, roads, buildings, stops and spawn |
-| `engine.js` | Fixed-step vehicle motion, collisions, contracts, payouts, reputation |
-| `art.js` | Isometric city / vehicle renderer; no gameplay authority |
-| `index.html`, `style.css` | Responsive dispatch HUD, menus, receipt, touch controls |
-| `app.js` | Browser loop, controls, menu flow and minimap |
-| `tests/engine.test.cjs` | Deterministic simulation and contract checks |
-| `tools/serve.cjs` | Dependency-free, local-only development server |
-| `docs/PLAN.md` | Roadmap, next milestones and collaboration workflow |
-| `docs/PLAYTEST.md` | Short repeatable hands-on verification |
+- **WASD / arrows** move on foot or steer while airborne. **Space** jumps.
+- Hold **left or right mouse** to launch toward the corresponding marker. Press the other button to catch a new edge. Release both to coast. **Q** also swings. **Z / X** shorten or extend the line.
+- Move the mouse to look. If capture is unavailable, drag to look. **C** recenters, **R** resets to the roof, and **P** pauses.
+- Touch layouts provide separate **JUMP** and hold **WEB** controls. Aim at a higher, unblocked façade or ledge; the web won't fire through another building or attach to the sky.
+- A launch boost clears the parapet. The line takes up slack automatically. Strafe to override corner assistance.
 
-The game uses local, procedurally drawn artwork and system fonts. No outside assets, analytics, external calls or licensed brand art are required. No payment systems or real-world wagers.
+## Optional delivery shift
 
-## Two-person GitHub setup
+1. Choose Delivery Shift from the title or pause menu to start on foot next to the sedan. Tap **E** at the driver's door to board.
+2. Follow the gold marker to Idle Hour Arcade. Park, exit with **E**, walk to the marker and use **E** again. Return to the driver's door to load the sign.
+3. Drive to Midtown Dispatch (`1`) or the Velvet Room (`2`). Park close, exit, and walk up to the marked handoff. The licensed destination pays 180 credits and +2 reputation; after hours pays 300 minus a 65-credit citation and costs 1 reputation. Repairs reduce either payout. All game credits are fictional.
+4. Read the receipt, start another job, or free-roam. After free roam, press N or use the pause menu to take another shift. Progress is session-local.
 
-This repository was empty when cloned. **Creating the starter files does not upload them.** The initial baseline is committed locally on `main`. To share it, first verify the remote is still empty with `git ls-remote --heads origin`. If empty and both collaborators agree, the owner can run `git push -u origin main`. If any branch is already present, fetch and compare its history before proceeding; never force-push over the other developer’s work. After the baseline is pushed, the second developer can clone (or pull). Use two branches or worktrees, not a shared live working folder. See `docs/PLAN.md` for suggested file ownership and the first two small PRs.
+| Input | On foot | In the sedan |
+|---|---|---|
+| WASD / arrows | Camera-relative walk + strafe | Throttle, brake/reverse and steer |
+| Shift / Space | Shift to sprint | Space handbrake |
+| Drag the scene | Orbit and look up/down | Orbit the chase view; it eases back while moving |
+| C | Recenter | Recenter |
+| E | Use a marker or board | Exit after stopping |
+| 1 / 2 | Choose destination | Choose destination |
+| R | Return to the recovered sedan | Recover to a street |
+| P / Esc | Pause and resume | Pause and resume |
+
+Touch controls appear on small and touch-oriented displays. Drag clear space in the view to orbit.
+
+## Beyond Times Square
+
+The Times Square core is fixed. Walk or drive out to load connected neighborhoods from a repeatable seed. Returning to the same coordinates restores the same lots and streets. Collision and recovery still work in the new neighborhoods. Outside the core, the minimap switches to a local view and shows the direction and distance to the job. Up to 25 generated blocks are active; only 36 are cached at a time. The generated blocks do not yet have their own missions.
+
+The larger city reuses four CC0 [Poly Haven facade bays](https://polyhaven.com/a/modular_urban_apartments_facade) with lower-detail versions as they get farther away. Paving uses Poly Haven [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Asphalt 04](https://polyhaven.com/a/asphalt_04) and [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02). Worn paint follows the road grain. The browser shades colors, tangent-space normals and roughness in real time, while road collision stays level. The original core keeps its mirrored LED reflections, while new streets use less expensive damp-surface shading.
+
+The editable art lives in the sibling `Astra-Game-Art` folder. The server loads both Blender exports for Midtown. Exterior districts use streamed modules. The haven folder includes 13 Poly Haven surface sets, screen panoramas, [Belfast Sunset](https://polyhaven.com/a/belfast_sunset_puresky) and a Blender road marking mask. All runtime assets are included.
+
+## Rendering and limits
+
+Moving camera, depth-tested 3D city, a textured skinned courier, and a textured sedan whose front steering and four rolling wheels are driven by the gameplay simulation. The unbranded sedan is adapted from the CC0 Tevy [Family Sedan](https://tevy.dev/models/family-sedan). The courier is based on the MIT-licensed Microsoft Rocketbox avatar; see LICENSE-ROCKETBOX.md. Broadway crosses Seventh Avenue on the diagonal; red seating steps, vertical signed facades, lane details and storefronts establish the district. The billboards show Poly Haven panoramas. Wetness is limited to pavement: emissive signs are mirrored about the road plane in one capped-size offscreen pass, then filtered and blended only onto irregular pavement patches. Localized color spill approximates diffuse bounce. This is not ray-traced lighting, dynamic multi-bounce GI, or a full mirror of the city. The prototype does not yet have traffic, bystanders, interiors, or a finished open world.
+
+- `world3d.js`: authored Times Square footprint, street widths, spawn and mission coordinates.
+- `engine3d.js`: deterministic on-foot walking, collisions, entry/exit and handoffs; shared `engine.js` handles driving and receipts.
+- `city3d.js`, `actors3d.js`: procedural static district and dynamic models.
+- `runtime3d.js`: WebGL renderer, perspective camera, localized reflection shading.
+- `index.html`, `app3d.js`, `style3d.css`: HUD, menu, controls, minimap and classic fallback.
+- `tests/`: deterministic controls-to-receipt tests for both editions plus physics checks.
+
+## Working together
+
+Use GitHub as the shared source of truth, not a chat connection between accounts. Keep one initial baseline on `main` when you're ready to share it, branch separately for rendering and gameplay, and review changes by PR. Avoid simultaneous work on `app3d.js`; coordinate any interfaces in the PR description. No engine installation is needed for both collaborators to play the same revision. See `docs/PLAN.md` for the original project roadmap and `docs/PLAYTEST.md` for classic-edition checks.

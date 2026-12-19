@@ -8,9 +8,11 @@
   const approach=(v,t,n)=>v<t?Math.min(v+n,t):Math.max(v-n,t);
   const sq=(x)=>x*x;
   const R=10, MAX=118, BACK=37, USE_RADIUS=55, USE_SPEED=22, TAU=Math.PI*2, H=1/120;
+  const syncWorld=(w,c)=>w.isOpen&&w.stream?.update(c.x,c.y);
   function create(world) {
     if(!world || !world.spawn || !world.roads.length) throw new TypeError("Expected a populated district.");
     const s=world.spawn;
+    syncWorld(world,s);
     return {world,car:{x:s.x,y:s.y,angle:s.angle||0,speed:0,vx:0,vy:0,steer:0,onRoad:true},
       phase:"pickup",targetId:"arcade",elapsed:0,damage:0,credits:0,rep:0,completed:0,
       lastReceipt:null,distanceTravelled:0,nearby:null,impact:0,_cool:0,_reverseWait:0,_carry:0};
@@ -40,7 +42,9 @@
       }
       c.speed=c.vx*Math.cos(c.angle)+c.vy*Math.sin(c.angle);
     }
-    hit(1,0,R-c.x);hit(-1,0,c.x-((w.waterline||w.width)-R));hit(0,1,R-c.y);hit(0,-1,c.y-(w.height-R));
+    if(!w.isOpen){
+      hit(1,0,R-c.x);hit(-1,0,c.x-((w.waterline||w.width)-R));hit(0,1,R-c.y);hit(0,-1,c.y-(w.height-R));
+    }
     for(const b of w.buildings) {
       if(c.x<=b.x-R || c.x>=b.x+b.w+R || c.y<=b.y-R || c.y>=b.y+b.h+R)continue;
       const dx=c.x-clamp(c.x,b.x,b.x+b.w),dy=c.y-clamp(c.y,b.y,b.y+b.h),len=Math.hypot(dx,dy);
@@ -77,9 +81,11 @@
   }
   function step(g,keys,dt) {
     if(!Number.isFinite(dt)||dt<=0)return g;
+    syncWorld(g.world,g.car);
     // Drop long stalls (hidden tab / debugging), not normal variable render deltas.
     g._carry+=Math.min(.15,dt);
     while(g._carry+1e-10>=H){tick(g,keys||{},H);g._carry=Math.max(0,g._carry-H);}
+    syncWorld(g.world,g.car);
     g.nearby=nearestPoi(g); return g;
   }
   function nearestPoi(g) {
@@ -112,10 +118,11 @@
     g.phase="pickup";g.targetId="arcade";g.elapsed=0;g.damage=0;g.lastReceipt=null;return true;
   }
   function recover(g) {
+    syncWorld(g.world,g.car);
     const p=nearestRoad(g); if(!p)return "No safe road found.";
     const c=g.car; const a=Math.atan2(p.road.y2-p.road.y1,p.road.x2-p.road.x1);
     c.x=p.x;c.y=p.y;c.angle=Math.cos(c.angle-a)<0?a+Math.PI:a;c.speed=c.vx=c.vy=c.steer=0;
-    g._reverseWait=.0;g._cool=.5;g.impact=0;collide(g);c.onRoad=true;return "Vehicle reset to a nearby street.";
+    g._reverseWait=.0;g._cool=.5;g.impact=0;syncWorld(g.world,c);collide(g);c.onRoad=true;return "Vehicle reset to a nearby street.";
   }
   return {create,step,interact,nextShift,setRoute,nearestPoi,recover,USE_RADIUS,USE_SPEED,MAX_FORWARD:MAX,KPH_PER_SPEED:.72};
 });
