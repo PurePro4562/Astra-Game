@@ -1,9 +1,11 @@
 import {dressDistrict} from './haven.js';
+import {buildStreamArt,liftCoreMeshes} from './stream-art.js';
+import {createStreamRoads} from './stream-roads.js';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'meshoptimizer/decoder';
 
-export function midtown(renderer,noise){
+export function midtown(renderer,noise,world){
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(53,1,.65,760),mirror=camera.clone();
  const pool=new T.WebGLRenderTarget(640,360);
  const size=new T.Vector2(),streetLights=new T.Group();
@@ -13,7 +15,7 @@ export function midtown(renderer,noise){
    const light=new T.PointLight(color,3950,171,2);light.position.set(x,y,z);streetLights.add(light);
  }
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
- let road=null,ready=false,assets;
+ let road=null,sidewalk=null,ready=false,assets,streamArt=null,streamRoads=null;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  sun.castShadow=true;sun.target.position.set(450,0,390);scene.add(sun.target);
  sun.position.set(-290,716,-100);sun.shadow.mapSize.set(2048,2048);
@@ -21,11 +23,12 @@ export function midtown(renderer,noise){
  sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.21;sun.shadow.bias=-.00014;
  sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true;
  const edit=new Set();
- function dress(o){
+ function dress(o,streamed=false){
    if(!o.isMesh)return;
    const m=o.material;
    const wet=m.name.includes('Seventh');
    if(wet)road=o;
+   if(m.name==='Rain on paving')sidewalk=o;
    if(edit.has(m))return;
    edit.add(m);
    if(m.map)m.map.anisotropy=4;
@@ -33,19 +36,40 @@ export function midtown(renderer,noise){
    if(m.name.includes('Window'))m.emissiveIntensity*=1.56;
    const pane=/Low-E|Window/.test(m.name);
    const metal=/steel|Galvanized|bronze/.test(m.name);
-   m.customProgramCacheKey=()=>wet?'wet':pane?'pane':metal?'metal':'lit';
+   const tile=streamed&&Number.isFinite(m.userData.rooflineTileMeters);
+   m.customProgramCacheKey=()=>(wet?'wet':pane?'pane':metal?'metal':'lit')+(tile?':world-uv':'');
    m.onBeforeCompile=shader=>{
      shader.uniforms.panorama={value:assets.sky};
      shader.uniforms.glassCity={value:assets.glass};
      shader.uniforms.paintMask={value:assets.paint};
      shader.uniforms.reflected={value:pool.texture};
      shader.uniforms.screenSize={value:size};
-     shader.vertexShader='varying vec3 cityPos;\n'+shader.vertexShader.replace('#include <project_vertex>',
-       '#include <project_vertex>\n cityPos=(modelMatrix*vec4(transformed,1.)).xyz;');
-     shader.fragmentShader='varying vec3 cityPos;\nuniform sampler2D panorama,glassCity,paintMask,reflected;uniform vec2 screenSize;\n'+noise+'\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+     shader.uniforms.rooflineTileMeters={value:m.userData.rooflineTileMeters||2.5};
+     shader.vertexShader='varying vec3 cityPos;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+       #include <project_vertex>
+       vec4 mappedCity=vec4(transformed,1.);
+       #ifdef USE_INSTANCING
+       mappedCity=instanceMatrix*mappedCity;
+       #endif
+       cityPos=(modelMatrix*mappedCity).xyz;
+     `);
+     shader.fragmentShader='varying vec3 cityPos;\nuniform sampler2D panorama,glassCity,paintMask,reflected;uniform vec2 screenSize;uniform float rooflineTileMeters;\n'+noise+'\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+       ${tile?`
+       vec3 coarseNormal=normalize(cross(dFdx(cityPos),dFdy(cityPos))+vec3(.000001));
+       vec3 nabs=abs(coarseNormal);
+       vec2 tileSpace=nabs.y>.71?vec2(cityPos.x,-cityPos.z*sign(coarseNormal.y)):
+         nabs.x>nabs.z?vec2(-cityPos.z*sign(coarseNormal.x),cityPos.y):
+         vec2(cityPos.x*sign(coarseNormal.z),cityPos.y);
+       vec2 roofUV=tileSpace*.2/rooflineTileMeters;
+       #define vMapUv roofUV
+       #define vNormalMapUv roofUV
+       #define vRoughnessMapUv roofUV
+       #define vEmissiveMapUv roofUV
+       `:''}
        #include <map_fragment>
        ${wet?`
-         vec3 lines=texture2D(paintMask,vec2(cityPos.x/920.,1.-cityPos.z/785.)).rgb;
+         float inCore=step(0.,cityPos.x)*step(cityPos.x,920.)*step(0.,cityPos.z)*step(cityPos.z,785.);
+         vec3 lines=texture2D(paintMask,clamp(vec2(cityPos.x/920.,1.-cityPos.z/785.),0.,1.)).rgb*inCore;
          float chip=noise(cityPos.xz*2.7)*.42+noise(cityPos.xz*.66)*.58;
          float fade=smoothstep(.22,.59,chip-.12*lines.b)*smoothstep(.012,.135,diffuseColor.g);
          vec3 pigment=mix(vec3(.68,.65,.55),vec3(.79,.42,.038),lines.r);
@@ -86,7 +110,8 @@ export function midtown(renderer,noise){
              texture2D(reflected,q+offset*2.).rgb+texture2D(reflected,q-offset*2.).rgb)*.16;
          refl+=vec3(.038,.078,.18);
          outgoingLight*=.81-.27*water;
-         outgoingLight+=refl*(.24+.52*water)*(.29+.71*fresnel);
+         float wetDetail=1.-smoothstep(185.,600.,distance(cameraPosition,cityPos));
+         outgoingLight+=refl*(.24+.52*water)*(.29+.71*fresnel)*wetDetail;
          outgoingLight+=vec3(.47,.30,.16)*lamps*(.1+.39*water);
        ` : ''}
        #include <opaque_fragment>`);
@@ -94,18 +119,35 @@ export function midtown(renderer,noise){
  }
  if(location.protocol!=='file:'){
    Promise.all(['Buildings.glb','Streets.glb'].map(name=>loader.loadAsync(name))).then(async items=>{
+     liftCoreMeshes(items[0].scene,world);
      assets=await dressDistrict(items);
      for(const {scene:group} of items){
        group.scale.setScalar(5);group.position.set(414,0,462);
        group.traverse(dress);scene.add(group);
      }
      if(!road)throw Error('Missing asphalt mesh');
+     if(world?.stream&&sidewalk){
+       try{streamRoads=createStreamRoads(scene,world.stream,{wet:road.material,paving:sidewalk.material,coreOrigin:[414,462],coreScale:5});}
+       catch(err){console.warn('Keeping lightweight linked paving',err);}
+     }
      ready=true;
+     if(world?.stream)Promise.all([loader.loadAsync('StreamBuildings.glb'),
+       loader.loadAsync('StreamBuildings-near.glb').catch(()=>null)]).then(async ([item,detail])=>{
+       await dressDistrict(detail?[item,detail]:[item]);
+       streamArt=buildStreamArt(item.scene,scene,world.stream,detail?.scene,bank=>dress(bank,true));
+     }).catch(e=>console.warn('Keeping lightweight district facades',e));
    }).catch(e=>console.warn('Keeping streamed city',e));
  }
  return {
    get ready(){return ready;},
+   get streamCoverage(){return streamArt?.coverage||null;},
+   get streamedArt(){return streamArt?.info||null;},
+   get streamRoadCoverage(){return streamRoads?.coverage||null;},
+   get streamedRoads(){return streamRoads?.info||null;},
    draw(c,target){
+     const update=streamArt?.sync;
+     if(update)update();
+     streamRoads?.sync();
      const w=target.width,h=target.height;
      size.set(w,h);
      for(const cam of [camera,mirror]){
@@ -114,10 +156,11 @@ export function midtown(renderer,noise){
        cam.up.set(0,sign,0);cam.lookAt(c.tx,c.ty*sign,c.tz);
        cam.aspect=w/h;cam.fov=c.fov*180/Math.PI;cam.updateProjectionMatrix();
      }
-     pool.setSize(Math.ceil(w*.5),Math.ceil(h*.5));
-     renderer.setRenderTarget(pool);road.visible=false;
+     const reflectionScale=Math.min(.5,640/w,360/h);
+     pool.setSize(Math.max(1,Math.floor(w*reflectionScale)),Math.max(1,Math.floor(h*reflectionScale)));
+     renderer.setRenderTarget(pool);road.visible=false;streamRoads?.reflectionVisible(false);
      renderer.render(scene,mirror);
-     road.visible=true;
+     road.visible=true;streamRoads?.reflectionVisible(true);
      renderer.setRenderTarget(target);renderer.autoClear=false;
      renderer.render(scene,camera);renderer.autoClear=true;
    }

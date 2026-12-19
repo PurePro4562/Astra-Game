@@ -145,11 +145,12 @@
         const dx=(b-a-w)*pick("offset-x"),dy=(d-c-h)*pick("offset-y");
         const district=Math.max(i<0?-i:Math.max(0,i-xs.count+1),j<0?-j:Math.max(0,j-ys.count+1));
         const style=STYLES[Math.floor(pick("style")*STYLES.length)];
-        const high=pick("tower")>.86&&district<4;
-        const height=Math.round(high?88+pick("height")*83:26+pick("height")*(district<5?62:42));
+        const high=pick("tower")>.70&&district<6;
+        const height=Math.round(high?153+pick("height")*91:84+pick("height")*(district<5?76:56));
         const name=(120+Math.floor(pick("address")*799))+" "+LABELS[Math.floor(pick("label")*LABELS.length)];
         lotsList.push(Object.freeze({id:id+":lot:"+p+":"+q,x:a+dx,y:c+dy,w,h,height,name,
           tone:PALETTE[Math.floor(pick("tone")*PALETTE.length)],style,facadeVariant:Math.floor(pick("facade")*8),
+          artVariant:Math.floor(pick("authored-kit")*6),artTurn:Math.floor(pick("front")*4),
           setback:11,generated:true,hero:false}));
       }
       chunk.roads=Object.freeze(roadList);chunk.buildings=Object.freeze(lotsList);

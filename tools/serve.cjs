@@ -5,9 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const types = { 'index.html':'text/html; charset=utf-8', 'classic.html':'text/html; charset=utf-8', 'style3d.css':'text/css; charset=utf-8', 'world3d.js':'text/javascript; charset=utf-8', 'worldstream.js':'text/javascript; charset=utf-8', 'swing-engine.js':'text/javascript; charset=utf-8', 'swing-anchors.js':'text/javascript; charset=utf-8', 'swing-visual.js':'text/javascript; charset=utf-8', 'buildings-pack.js':'text/javascript; charset=utf-8', 'building-render.js':'text/javascript; charset=utf-8', 'stream-visual.js':'text/javascript; charset=utf-8', 'surface3d.js':'text/javascript; charset=utf-8', 'surface-maps.js':'text/javascript; charset=utf-8', 'engine3d.js':'text/javascript; charset=utf-8', 'city3d.js':'text/javascript; charset=utf-8', 'actors3d.js':'text/javascript; charset=utf-8', 'runtime3d.js':'text/javascript; charset=utf-8', 'app3d.js':'text/javascript; charset=utf-8', 'player-model.js':'text/javascript; charset=utf-8', 'player-render.js':'text/javascript; charset=utf-8', 'vehicle-model.js':'text/javascript; charset=utf-8', 'vehicle-render.js':'text/javascript; charset=utf-8', 'LICENSE-ROCKETBOX.md':'text/plain; charset=utf-8', 'style.css':'text/css; charset=utf-8', 'world.js':'text/javascript; charset=utf-8', 'engine.js':'text/javascript; charset=utf-8', 'art.js':'text/javascript; charset=utf-8', 'app.js':'text/javascript; charset=utf-8' };
-types['atmosphere3d.js']='text/javascript; charset=utf-8';
+types['atmosphere3d.js']=types['hands3d.js']=types['roofline-props.js']='text/javascript; charset=utf-8';
 types['LICENSE-THREE.txt']='text/plain; charset=utf-8';
-types['Buildings.glb']=types['Streets.glb']='model/gltf-binary';
+types['Buildings.glb']=types['Streets.glb']=types['StreamBuildings.glb']=types['StreamBuildings-near.glb']='model/gltf-binary';
 for(const file of fs.readdirSync(path.join(root,'haven'))){
   if(/^[a-z0-9_]+\.(jpg|png)$/.test(file))types['haven/'+file]=file.endsWith('.png')?'image/png':'image/jpeg';
 }

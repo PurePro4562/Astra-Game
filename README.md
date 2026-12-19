@@ -1,5 +1,12 @@
 # Night Shift: Roofline
 
+### First-person Roofline
+
+Roofline opens in first person. Click once to capture the mouse. Aim at a visible surface above you, then hold left or right to attach that hand. Nearby real geometry can help a near miss. Hold both for two independent lines; release either one to keep the other. **Q** and the touch web button are single-line fallbacks. Push **W** into a reachable wall to turn a swing into a climb; **E** is an optional deliberate grip. **S** releases an automatic grip, **Space** pushes off, and **W** over a clear lip mantles. **C** explicitly recenters; **V** switches views without changing aim. The optional Delivery Shift keeps its controls.
+
+Run the local server for the detailed city. The six streamed building shapes use a compact simplified cut of the authored Midtown geometry and the same tiled materials; the streaming ring, draw budget and road/collision layout remain bounded. Generated streets reuse the Midtown asphalt, surface maps, and the same capped mirror pass. Distant blocks still use simplified geometry and distance haze. The direct-file/lite fallback still uses lightweight geometry. The original art GLBs remain unchanged; the detailed renderer aligns the resized visible roofs with the new collision heights at load time.
+
+
 A single-player WebGL traversal playground: launch from an authored Midtown rooftop, swing from actual building ledges, and explore connected, deterministically streamed neighborhoods. The original Times Square delivery game is still available from the title and pause menus.
 
 ## Play
@@ -81,3 +88,9 @@ Moving camera, depth-tested 3D city, a textured skinned courier, and a textured 
 ## Working together
 
 Use GitHub as the shared source of truth, not a chat connection between accounts. Keep one initial baseline on `main` when you're ready to share it, branch separately for rendering and gameplay, and review changes by PR. Avoid simultaneous work on `app3d.js`; coordinate any interfaces in the PR description. No engine installation is needed for both collaborators to play the same revision. See `docs/PLAN.md` for the original project roadmap and `docs/PLAYTEST.md` for classic-edition checks.
+
+### High-speed catch assistance
+
+Exact visible aim has first priority. While moving quickly in the air, a small forward region can also catch real neighboring wall geometry. Roofline ranks those choices using a brief movement prediction, then checks present line of sight, physical feasibility, and the same 13–230 unit reach. The short per-hand retry applies only while that input is held. It never attaches to empty sky, steers the camera, boosts momentum, or resets the other hand.
+
+Research: [Insomniac's GDC traversal talk](https://www.gdcvault.com/play/1026084/Concrete-Jungle-Gym-Building-Traversal), [the PlayStation engineering interview](https://blog.playstation.com/2018/09/06/insomniac-interview-the-tech-behind-marvels-spider-man/), and [the Spider-Man 2 steering-assist description](https://support.insomniac.games/hc/en-us/articles/46730041467027-What-Accessibility-options-does-Marvel-s-Spider-Man-2-feature). The targeting, timings and rope code are original to Roofline.

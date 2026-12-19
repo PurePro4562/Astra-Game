@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const $=id=>document.getElementById(id);
-  const keys=["city","radar","overlay","start","secondary","modalTitle","modalIndex","modalText","receipt","pause","phase","missionTitle","missionBody","receiver","venue","balance","rep","speedValue","motionLabel","health","hint","use","targetName","toast","recoverCar","newShift","cameraMode","touchSprint","moveKey","actionKey","webLegend","extraLegend","touchWeb","touchJump","modeSwap","mastSubtitle","tripLabel","lookLegend"];
+  const keys=["city","radar","overlay","start","secondary","modalTitle","modalIndex","modalText","receipt","pause","phase","missionTitle","missionBody","receiver","venue","balance","rep","speedValue","motionLabel","health","hint","use","targetName","toast","recoverCar","newShift","cameraMode","touchSprint","moveKey","actionKey","webLegend","extraLegend","touchWeb","touchJump","modeSwap","mastSubtitle","tripLabel","lookLegend","useLegend","touchClimb"];
   const ui=Object.fromEntries(keys.map(k=>[k,$(k)]));
   const {Engine,Engine3D,World3D:district,Runtime3D,WorldStream,SwingEngine,SwingAnchors}=globalThis.Midnight||{};
   const routes=document.querySelector(".routeChoice"),lookpad=document.querySelector(".lookpad"),classic=$("classicLink");
@@ -24,11 +24,15 @@
   const deliveryState=Engine3D.create(World), rooftopState=SwingEngine&&SwingAnchors?Engine3D.create(World):null;
   let activity=rooftopState?"roof":"delivery",state=activity==="roof"?rooftopState:deliveryState,job=state.drive;
   const camera=Runtime3D.camera(World.spawn.angle);
-  let didLaunch=false,jumpQueued=false,keyWeb=false,webPoll=0;
+  let didLaunch=false,jumpQueued=false,keyWeb=false,thirdPersonOptOut=false,ledgeReady=null,aimFailure="",leadReady=false;
+  const FIXED_STEP=1/60, INTENT_WINDOW=.15, MARK_MAX_AGE=.14;
+  const webIntents=new Map(),aimCache=new Map();
+  let webBudget=0,webSequence=0;
+
 
   let mode="title",helpFrom="title",halted=false,toastUntil=0,last=0,uiAt=0,accumulator=0,renderAt=0;
   const pressed=new Set(),touch=new Map(),input=Object.create(null);
-  const allInput=["throttle","brake","left","right","handbrake","sprint"];
+  const allInput=["throttle","brake","left","right","handbrake","sprint","climb"];
   const controls=Array.from(document.querySelectorAll(".touch [data-key]"));
   const binding={KeyW:"throttle",ArrowUp:"throttle",KeyS:"brake",ArrowDown:"brake",KeyA:"left",ArrowLeft:"left",KeyD:"right",ArrowRight:"right",Space:"handbrake",ShiftLeft:"sprint",ShiftRight:"sprint"};
   const wording=s=>String(s).replace(/\bcoupe\b/gi,x=>x[0]==="C"?"Sedan":"sedan");
@@ -39,6 +43,21 @@
   const now=()=>performance.now()/1000;
   const touchFirst=matchMedia("(pointer: coarse) and (hover: none)");
   const roofing=()=>activity==="roof"&&state.mode==="foot"&&!!state.swing;
+  const climbing=()=>roofing()&&(state.swing.mode==="climb"||state.player.movementMode==="climb");
+  const boardable=()=>roofing()&&state.swing.grounded&&state.swing.y<=2&&Engine3D.context(state).startsWith("Enter");
+  function syncView(reset=false){
+    camera.firstPerson=activity==="roof"&&!thirdPersonOptOut;
+    document.body.dataset.view=activity==="roof"&&state.mode==="foot"&&camera.firstPerson?"first":"third";
+    if(reset){camera.seenMode=null;camera.distance=0;}
+  }
+  function centerView(){Runtime3D.align(camera,focus(),now());toast("Camera centered.");}
+  function toggleView(){
+    if(!roofing()){centerView();return;}
+    thirdPersonOptOut=!thirdPersonOptOut;
+    syncView(true);hud();
+    toast(camera.firstPerson?"First-person view.":"Third-person view.");
+  }
+
   function launchRoof(){
     if(didLaunch||!rooftopState)return;
     const roof=World.buildings.find(b=>b.name==="West End Theater");
@@ -48,62 +67,156 @@
     state.swing=SwingEngine.create(World,p);
     SwingEngine.syncGround(state.swing,p);
     didLaunch=true;camera.seenMode=null;camera.distance=0;
-    Runtime3D.align(camera,p,now());
+    Runtime3D.align(camera,p,now());camera.pitch=-.17;
   }
-  const hands=new Set(),targets=[-1,1].map(side=>{
+  const hands=new Set(),targets=[-1,0,1].map(side=>{
     const el=document.createElement("span");
     el.className="catchPoint";el.hidden=true;el.setAttribute("aria-hidden","true");
     lookpad.after(el);return {side,el};
   });
-  const chosenHand=()=>Array.from(hands).at(-1)||0;
-  function targetFor(side){
-    const s=state.swing;
-    return SwingAnchors.pick(World,s,camera,{aspect,side,traverse:true,handHeight:SwingEngine.HAND_HEIGHT,
-      minLift:12,minRange:16,maxRange:SwingEngine.MAX_REACH,idealRange:94+Math.min(s.speed*.44,48)});
+  const activeLines=()=>roofing()?(state.swing.ropes||(state.swing.rope?[state.swing.rope]:[])):[];
+  const lineFor=side=>activeLines().find(line=>line.side===side);
+  const neutralHeld=()=>keyWeb||[...touch.values()].includes("web");
+  function releaseSlot(side){
+    if(!roofing()||!lineFor(side))return;
+    if(typeof SwingEngine.releaseHand==="function")SwingEngine.releaseHand(state.swing,side);
+    else SwingEngine.release(state.swing);
+    aimCache.clear();
+  }
+  function releaseNeutral(){if(!neutralHeld())endWeb(0);}
+
+
+  function probeAim(side,intent=null){
+    const s=state.swing,at=now(),age=intent?Math.max(0,at-intent.began):Infinity;
+    const avoid=activeLines().filter(line=>line.side!==side&&line.side!==0).map(line=>line.anchor);
+    const result=SwingAnchors.queryAim(World,s,camera,{aspect,side,avoid,handHeight:SwingEngine.HAND_HEIGHT,
+      minRange:SwingEngine.MIN_REACH,maxRange:SwingEngine.MAX_REACH,
+      motion:intent?{vx:s.vx,vy:s.vy,vz:s.vz}:undefined,
+      liveAim:true,stepSeconds:FIXED_STEP,intentAge:age,urgent:age<=INTENT_WINDOW,travelAssist:!!intent,
+      eligible:point=>SwingEngine.canCatchLine?.(s,point,side)??SwingEngine.canAttach(s,point),
+      catchPlan:point=>SwingEngine.catchPlan?.(s,point,side)});
+    aimCache.set(side,{result,at,x:s.x,y:s.y,z:s.z,yaw:camera.yaw,pitch:camera.pitch});
+    return result;
+  }
+  function previewAim(side){
+    const s=state.swing,c=aimCache.get(side);
+    if(c&&now()-c.at<=MARK_MAX_AGE&&Math.hypot(s.x-c.x,s.y-c.y,s.z-c.z)<=5.5&&
+      Math.abs(camera.yaw-c.yaw)<=.035&&Math.abs(camera.pitch-c.pitch)<=.035)return c.result;
+    if(webBudget<=0)return null; // Never show an obsolete target to fill the gap.
+    webBudget--;
+    return probeAim(side);
+  }
+  function screenAnchor(a){
+    if(!a)return null;
+    const cx=camera.tx-camera.x,cy=camera.ty-camera.y,cz=camera.tz-camera.z;
+    const width=Math.hypot(cx,cz),length=Math.hypot(cx,cy,cz);
+    if(length<.01)return null;
+    const x=width>.001?cx/width:Math.cos(camera.yaw),z=width>.001?cz/width:Math.sin(camera.yaw);
+    const cp=width/length,sp=cy/length;
+    const dx=a.x-camera.x,dy=a.y-camera.y,dz=a.z-camera.z;
+    const depth=(dx*x*cp+dy*sp+dz*z*cp)*Math.tan(camera.fov*.5);
+    if(depth<.5||!Number.isFinite(depth))return null;
+    return {sx:(-dx*z+dz*x)/(depth*Math.max(.34,aspect)),sy:(-dx*x*sp+dy*cp-dz*z*sp)/depth};
   }
   function showTargets(){
-    let previous=null;
+    const active=mode==="play"&&roofing()&&!climbing(),mobile=touchFirst.matches;
+    ledgeReady=null;aimFailure="";leadReady=false;
+    // Put attached anchor markers first so available cues never cover them.
+    const candidates=[];
     for(const {side,el} of targets){
-      const a=mode==="play"&&roofing()&&!touchFirst.matches&&state.swing.rope?.side!==side&&targetFor(side);
-      el.hidden=!a||a.assisted||Math.abs(a.sx)>.96||a.sy>.91||
-        (previous&&Math.hypot(a.sx-previous.sx,a.sy-previous.sy)<.065);
-      if(!el.hidden){
-        el.style.left=(50+50*a.sx)+"%";el.style.top=(50-50*a.sy)+"%";
-        el.dataset.side=side<0?"left":"right";previous=a;
+      el.hidden=true;
+      if(!active)continue;
+      const bound=lineFor(side);
+      if(!bound&&(mobile?side!==0:side===0))continue;
+      const probe=bound?null:previewAim(side);
+      if(!bound&&!probe)continue;
+      const anchor=bound?bound.anchor:probe.point;
+      if(!anchor){
+        if(ledgeReady===null)ledgeReady=false;
+        if(probe&&(probe.status==="blocked"||!aimFailure))aimFailure=probe.reason;
+        continue;
       }
+      const point=screenAnchor(anchor);
+      if(!bound){ledgeReady=true;leadReady=leadReady||!!anchor.predictive;}
+      if(point&&Math.abs(point.sx)<=.95&&Math.abs(point.sy)<=.91)
+        candidates.push({side,el,bound,point,kind:bound?"attached":anchor.predictive?"lead":anchor.assisted?"assisted":"available"});
+
+    }
+    candidates.sort((a,b)=>Number(!!b.bound)-Number(!!a.bound));
+    const visible=[];
+    for(const t of candidates){
+      const {side,el,bound,point,kind}=t,tag=side<0?"L":side>0?"R":bound&&!mobile?"Q":"";
+      const near=visible.find(v=>Math.hypot(point.sx-v.point.sx,point.sy-v.point.sy)<.068);
+      if(near){
+        if(!!near.bound===!!bound&&tag&&near.el.dataset.tag)near.el.dataset.tag="L/R";
+        continue;
+      }
+      el.style.left=(50+50*point.sx)+"%";el.style.top=(50-50*point.sy)+"%";
+      el.dataset.side=side<0?"left":side>0?"right":"neutral";
+      el.dataset.tag=tag;el.dataset.target=kind;
+      el.hidden=false;visible.push(t);
     }
   }
-  function crawlWeb(){
-    if(!roofing()||now()<webPoll)return;
-    const side=chosenHand(),r=state.swing.rope;
-    if(r&&(!side||r.side===side))return;
-    webPoll=now()+.075;
-    const a=targetFor(side);
-    if(a)SwingEngine.catchLine(state.swing,a,camera.yaw);
+  function wantsHand(side){return side===0?neutralHeld():hands.has(side);}
+  function legalIntent(intent){
+    return mode==="play"&&roofing()&&!climbing()&&wantsHand(intent.side)&&!lineFor(intent.side)&&
+      (intent.side!==0||(!hands.size&&!activeLines().length));
   }
-  function webHeld(){return hands.size>0||keyWeb||[...touch.values()].includes("web");}
-  function releaseWeb(){if(roofing()&&state.swing.rope&&!webHeld())SwingEngine.release(state.swing);}
+  function attemptWeb(intent){
+    if(!legalIntent(intent))return false;
+    const s=state.swing,urgent=now()-intent.began<=INTENT_WINDOW;
+    const fast=Math.hypot(s.vx,s.vy,s.vz)>29;
+    intent.next=s.time+(urgent||fast?FIXED_STEP:2*FIXED_STEP);
+    const a=probeAim(intent.side,intent).point;
+    if(!a||!wantsHand(intent.side)||webIntents.get(intent.side)!==intent)return false;
+    const caught=SwingEngine.catchLine(s,{...a,side:intent.side},camera.yaw);
+    if(caught)aimCache.clear();
+    return caught;
+  }
+  function beginWeb(side){
+    if(mode!=="play"||!roofing()||!wantsHand(side)||webIntents.has(side))return;
+    const intent={side,began:now(),next:state.swing.time,sequence:++webSequence};
+    webIntents.set(side,intent);
+    attemptWeb(intent); // Fresh presses get one exact attempt, even between simulation frames.
+  }
+  function endWeb(side){
+    webIntents.delete(side);aimCache.delete(side);releaseSlot(side);
+  }
+  function updateHeldLines(){
+    const time=state.swing.time;
+    while(webBudget>0){
+      let best=null;
+      for(const intent of webIntents.values()){
+        if(intent.next>time+1e-7||!legalIntent(intent))continue;
+        // Oldest due attempt wins; a new press breaks tied deadlines.
+        if(!best||intent.next<best.next-1e-7||
+          (Math.abs(intent.next-best.next)<=1e-7&&intent.sequence>best.sequence))best=intent;
+      }
+      if(!best)break;
+      webBudget--;attemptWeb(best);
+    }
+  }
   function selectActivity(wanted){
     clear();
     activity=wanted==="roof"&&rooftopState?"roof":"delivery";
     state=activity==="roof"?rooftopState:deliveryState;job=state.drive;
     if(activity==="roof")launchRoof();
-    camera.seenMode=null;camera.distance=0;
-    Runtime3D.align(camera,focus(),now());menu("play");hud();
-    if(!touchFirst.matches)toast(lockDenied?"Drag the scene to look.":!roofing()?"Click the scene for free mouse look.":"Hold either mouse button to swing. Move the mouse to look.");
+    ledgeReady=null;syncView(true);
+    menu("play");hud();
+    if(!touchFirst.matches)toast(lockDenied?"Drag the scene to look.":!roofing()?"Click the scene for free mouse look.":"Click to enable mouse look. Hold either button on the next press to swing.");
   }
   let drag=null;
   const lockSupported=typeof lookpad.requestPointerLock==="function"&&typeof document.exitPointerLock==="function";
   let lockPending=false,locked=false,lockDenied=!lockSupported;
   function lookCue(){
     const look=touchFirst.matches?"Drag Look":locked?"Mouse Look":lockDenied?"Drag Look":"Click to Look";
-    set(ui.lookLegend,roofing()&&!locked&&!touchFirst.matches&&!lockDenied?"Mouse Look":look);
+    set(ui.lookLegend,look);
     document.body.dataset.look=locked?"locked":lockDenied?"drag":"ready";
   }
   function lockFailure(){
     const announce=!lockDenied;
-    lockPending=false;lockDenied=true;lookCue();
-    if(announce&&mode==="play")toast("Mouse capture unavailable. Drag to look.");
+    lockPending=false;lockDenied=true;clear();lookCue();
+    if(announce&&mode==="play")toast(roofing()?"Drag to look. Hold right click or Q to swing.":"Mouse capture unavailable. Drag to look.");
   }
   function requestLook(){
     if(!lockSupported||lockPending||locked||document.hidden||mode!=="play")return false;
@@ -122,7 +235,7 @@
       lockDenied=false;drag=null;lookCue();
       if(mode!=="play"||document.hidden){document.exitPointerLock();return;}
       camera.orbitHold=true;
-      toast(roofing()?"Release to fly. Press the other button to switch hands.":"Mouse look active. Esc releases and pauses.");
+      toast(roofing()?"Hold either button for a line, or both. Release each independently.":"Mouse look active. Esc releases and pauses.");
     }else if(was){
       clear();lookCue();
       if(mode==="play")menu("pause");
@@ -138,8 +251,10 @@
   });
 
   function clear(){
-    pressed.clear();hands.clear();touch.clear();keyWeb=false;jumpQueued=false;webPoll=0;releaseWeb();for(const el of controls)el.classList.remove("held");
-    for(const t of targets)t.el.hidden=true;
+    pressed.clear();hands.clear();touch.clear();keyWeb=false;jumpQueued=false;webIntents.clear();aimCache.clear();
+    if(roofing()&&activeLines().length)SwingEngine.release(state.swing);
+    for(const el of controls)el.classList.remove("held");
+    ledgeReady=null;aimFailure="";leadReady=false;for(const t of targets)t.el.hidden=true;
     camera.orbitHold=false;drag=null;
   }
   function toast(message){
@@ -151,7 +266,7 @@
     title:["MIDTOWN / AFTER THE LAST SHOW","Night Shift: Roofline","The city is yours from the rooftops. Jump into the avenue, catch a high edge with your line, then release and carry your speed into the next swing.","Take to the roofs","Field guide"],
     fallbackTitle:["DISTRICT 01 / AFTER THE LAST SHOW","Night Shift.","Take the borrowed sedan into the city and deliver the last neon sign.","Clock in","Field guide"],
     pause:["TRANSMISSION HELD","On standby.","Resume, review the controls, or switch between rooftop traversal and the delivery job.","Resume","Field guide"],
-    roofHelp:["FIELD GUIDE / ROOFLINE","Find your line.","Hold either mouse button to swing toward that side. Press the other before releasing to switch hands. Let go on the upswing to fly. WASD steers, Space jumps, Z/X adjusts length, and Q auto-aims. R resets. On touch, drag to look and hold WEB.","Back",""],
+    roofHelp:["FIELD GUIDE / ROOFLINE","Find your line.","Aim at a solid wall or roof above you. Hold each mouse button for its own line; release either to drop that line, or both to fly. Hold W into a wall to climb. S drops; Space leaps clear. V changes view, C centers, R resets. On touch, drag to look and hold WEB.","Back",""],
     help:["DISPATCH FIELD GUIDE / 01","On the street.","WASD / arrows move or drive; Shift sprints. Click for mouse look; Esc releases and pauses. On touch, drag to look. E enters/exits the sedan or handles the sign. In the car, S brakes before reversing and Space handbrakes. 1 and 2 change route, R recovers the sedan, and P or Esc pauses.","Back",""],
     receipt:["TRIP ARCHIVE / SETTLED","Shift closed.","Your run is on the district ledger. Take another job or explore Times Square off duty.","New shift","Free roam"]
   };
@@ -187,12 +302,12 @@
   }
   function use(){
     if(mode!=="play")return;
-    if(activity==="roof"&&state.mode==="foot"&&(!state.swing?.grounded||state.swing.y>2||!Engine3D.context(state).startsWith("Enter")))return;
+    if(activity==="roof"&&state.mode==="foot"&&!boardable())return;
     const before=state.mode,previous=job.phase,msg=Engine3D.interact(state);
     if(activity==="roof"&&before!==state.mode){
-      keyWeb=false;hands.clear();touch.clear();for(const el of controls)el.classList.remove("held");
+      keyWeb=false;hands.clear();touch.clear();webIntents.clear();aimCache.clear();for(const el of controls)el.classList.remove("held");
       state.player.elevation=0;SwingEngine.syncGround(state.swing,state.player);
-      Runtime3D.align(camera,focus(),now());toast(msg);hud();return;
+      syncView(true);toast(msg);hud();return;
     }
     if(previous!=="complete"&&job.phase==="complete"){hud();menu("receipt");}
     else {toast(msg);hud();}
@@ -203,10 +318,10 @@
       if(state.mode==="car"){state.mode="foot";job.car.speed=job.car.vx=job.car.vy=job.car.steer=0;}
       const home=state.player.home;
       SwingEngine.recover(state.swing,home?{x:home.x,y:home.elevation,z:home.y}:undefined);
-      clear();camera.seenMode=null;camera.distance=0;
+      clear();syncView(true);
       toast("Back on the launch roof.");
-    }else toast(Engine3D.recover(state)||"Sedan recovered.");
-    Runtime3D.align(camera,focus(),now());hud();
+    }else {toast(Engine3D.recover(state)||"Sedan recovered.");Runtime3D.align(camera,focus(),now());}
+    hud();
   }
   ui.start.addEventListener("click",event=>{
     if(halted)return;
@@ -222,17 +337,17 @@
   ui.modeSwap.onclick=()=>{if(mode==="title")selectActivity("delivery");else if(mode==="pause")selectActivity(activity==="roof"?"delivery":"roof");};
   ui.pause.onclick=()=>{if(mode==="play")menu("pause");};
   ui.receiver.onclick=()=>choose("receiver");ui.venue.onclick=()=>choose("venue");ui.use.onclick=use;ui.recoverCar.onclick=recover;ui.newShift.onclick=()=>{if(mode==="pause"&&job.phase==="complete")startShift();};
-  ui.cameraMode.onclick=()=>{Runtime3D.align(camera,focus(),now());toast("Camera centered.");};
+  ui.cameraMode.onclick=toggleView;
   for(const button of controls){
     button.addEventListener("pointerdown",e=>{
       if(mode!=="play")return;e.preventDefault();
       const key=button.dataset.key;
       if(key==="jump"){if(roofing())jumpQueued=true;}
-      if(key==="web"&&!roofing())return;
+      if((key==="web"||key==="climb")&&!roofing())return;
       touch.set(e.pointerId,key);button.classList.add("held");button.setPointerCapture(e.pointerId);
-      if(key==="web"){webPoll=0;crawlWeb();}
+      if(key==="web")beginWeb(0);
     });
-    function release(e){touch.delete(e.pointerId);if(![...touch.values()].includes(button.dataset.key))button.classList.remove("held");releaseWeb();}
+    function release(e){touch.delete(e.pointerId);if(![...touch.values()].includes(button.dataset.key))button.classList.remove("held");releaseNeutral();}
     for(const event of ["pointerup","pointercancel","lostpointercapture"])button.addEventListener(event,release);
   }
   lookpad.addEventListener("contextmenu",e=>e.preventDefault());
@@ -240,13 +355,23 @@
   lookpad.addEventListener("mousedown",e=>{
     if(mode!=="play"||!roofing()||![0,2].includes(e.button)||e.sourceCapabilities?.firesTouchEvents)return;
     e.preventDefault();
-    hands.add(e.button===0?-1:1);webPoll=0;crawlWeb();
-    if(!locked&&!lockDenied&&!touchFirst.matches)requestLook();
+    if(!locked&&!touchFirst.matches){
+      if(!lockDenied){if(!lockPending)requestLook();return;}
+      if(e.button===0)return; // Left drag remains look-only without capture.
+    }
+    const side=e.button===0?-1:1;
+    if(hands.has(side))return;
+    hands.add(side);beginWeb(side);
   });
   window.addEventListener("mouseup",e=>{
-    if(![0,2].includes(e.button)||!hands.delete(e.button===0?-1:1))return;
-    releaseWeb();webPoll=0;
-    if(hands.size)crawlWeb();
+    if(![0,2].includes(e.button))return;
+    const side=e.button===0?-1:1;
+    if(!hands.delete(side))return;
+    endWeb(side);
+  });
+  window.addEventListener("pointercancel",e=>{
+    if(e.pointerType!=="mouse")return;
+    for(const side of hands){hands.delete(side);endWeb(side);}
   });
   lookpad.addEventListener("pointerdown",e=>{
     if(roofing()&&e.pointerType==="mouse"&&!lockDenied)return;
@@ -276,7 +401,7 @@
       if(e.code==="Space"&&document.activeElement?.tagName==="BUTTON")return;
       e.preventDefault();
       if(e.code==="Space"&&!e.repeat&&!pressed.has("Space"))jumpQueued=true;
-      if(e.code==="KeyQ"&&!e.repeat&&!keyWeb){keyWeb=true;webPoll=0;crawlWeb();}
+      if(e.code==="KeyQ"&&!e.repeat&&!keyWeb){keyWeb=true;beginWeb(0);}
       pressed.add(e.code);return;
     }
     if(binding[e.code]){
@@ -286,15 +411,16 @@
     if(e.repeat)return;
     switch(e.code){
       case "Escape":case "KeyP":e.preventDefault();menu("pause");break;
-      case "KeyE":e.preventDefault();use();break;
+      case "KeyE":e.preventDefault();if(roofing()&&!boardable())pressed.add(e.code);else use();break;
       case "KeyR":e.preventDefault();recover();break;
       case "KeyN":if(activity==="delivery"&&job.phase==="complete"){e.preventDefault();startShift();}break;
-      case "KeyC":e.preventDefault();ui.cameraMode.click();break;
+      case "KeyC":e.preventDefault();centerView();break;
+      case "KeyV":if(roofing()){e.preventDefault();toggleView();}break;
       case "Digit1":choose("receiver");break;
       case "Digit2":choose("venue");break;
     }
   });
-  window.addEventListener("keyup",e=>{pressed.delete(e.code);if(e.code==="KeyQ"){keyWeb=false;releaseWeb();}});
+  window.addEventListener("keyup",e=>{pressed.delete(e.code);if(e.code==="KeyQ"){keyWeb=false;releaseNeutral();}});
   function blur(){clear();if(mode==="play")menu("pause",false);else if(document.pointerLockElement===lookpad)document.exitPointerLock();}
   window.addEventListener("blur",blur);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)blur();last=0;});
@@ -393,35 +519,60 @@
       const boost=ui.touchSprint;boost.dataset.key=car?"handbrake":"sprint";set(boost,car?"BRAKE":"RUN");boost.setAttribute("aria-label",car?"Handbrake":"Sprint");
       for(const [name,footLabel,carLabel] of [["throttle","Walk forward","Accelerate"],["brake","Walk backward","Brake and reverse"],["left","Strafe left","Steer left"],["right","Strafe right","Steer right"]])controls.find(el=>el.dataset.key===name).setAttribute("aria-label",car?carLabel:footLabel);
     }
-    set(ui.cameraMode,car?"CHASE":"ORBIT");
+    const first=traverse&&camera.firstPerson,viewLabel=traverse?(first?"1ST":"3RD"):car?"CHASE":"ORBIT";
+    const viewHint=traverse?(first?"Switch to third person (V)":"Switch to first person (V)"):"Recenter camera (C)";
+    set(ui.cameraMode,viewLabel);
+    if(ui.cameraMode.title!==viewHint){ui.cameraMode.title=viewHint;ui.cameraMode.setAttribute("aria-label",viewHint);}
     set(ui.mastSubtitle,roof?"Roofline / Midtown":"Times Square Dispatch");
     ui.touchWeb.hidden=!roof||car;ui.touchJump.hidden=!roof||car;ui.webLegend.hidden=!roof||car;
     ui.extraLegend.hidden=!roof||car;
-    ui.use.hidden=!!(traverse&&(!state.swing.grounded||state.swing.y>2||!Engine3D.context(state).startsWith("Enter")));
+    const canBoard=boardable();
+    ui.use.hidden=!!(traverse&&!canBoard);ui.touchClimb.hidden=!traverse||canBoard;
+    set(ui.useLegend,traverse&&!canBoard?"W Climb":"E Use");
     if(roof){
-      const swing=state.swing,attached=!!swing?.rope,air=!!swing&&!swing.grounded;
+      const swing=state.swing,lines=activeLines(),attached=lines.length>0,dual=lines.length>1,air=!!swing&&!swing.grounded,onWall=climbing();
+      const left=lines.some(line=>line.side===-1),right=lines.some(line=>line.side===1);
+      const grip=dual?"2 LINES":left?"LEFT LINE":right?"RIGHT LINE":"LINE SET";
+      const climbProbe=SwingEngine.canAutoClimb||SwingEngine.canClimb;
+      const reachWall=traverse&&!onWall&&!attached&&typeof climbProbe==="function"&&!!climbProbe(swing,camera.yaw);
+      const mantle=onWall&&typeof swing.climb?.mantle==="number"?Math.max(0,Math.min(100,Math.round(swing.climb.mantle*100))):null;
+      const touchCopy=touchFirst.matches;
       document.body.dataset.rope=attached?"attached":"free";
+      document.body.dataset.lines=String(lines.length);
+      document.body.dataset.traverse=onWall?"climb":attached?"swing":air?"air":"ground";
+      document.body.dataset.anchor=ledgeReady===null?"":ledgeReady?(leadReady?"lead":"ready"):aimFailure&&aimFailure!=="sky"?"blocked":"absent";
+      const noTarget=aimFailure==="below-hand"||aimFailure==="street"?"Aim higher. A line needs a surface above you.":
+        aimFailure==="range"?"That surface is out of reach. Move closer.":
+        aimFailure==="too-close"?"Too close for a line. Aim past the near wall.":
+        aimFailure==="unreachable"?"That line would not hold. Try a different edge.":
+        aimFailure==="occluded"||aimFailure==="inside-solid"?"That surface is blocked. Try a clear face.":
+        aimFailure==="occupied"?"Aim at a different point for another line.":
+        touchCopy?"Aim at a nearby wall or roof above you.":"No surface in the crosshair. Aim at a wall or roof above you.";
+
       set(ui.balance,traverse?Math.round(swing.y*(district.metersPerUnit||.2))+" M UP":"STREET");
       ui.balance.setAttribute("aria-label",traverse?"Height above street":"Street level");
-      set(ui.phase,car?"ROOFLINE / STREET":attached?"ROOFLINE / LINE SET":air?"ROOFLINE / AIRBORNE":"ROOFLINE / FREE ROAM");
-      set(ui.missionTitle,car?"Take the long way":attached?"Carry your speed":air?"Look for a high edge":"Find your line");
-      const touchCopy=touchFirst.matches;
-      set(ui.missionBody,car?(touchCopy?"Stop and tap USE to exit. Pause to return to the launch roof.":"Drive freely. Stop and use E to get out; R returns to the roof."):
-        attached?(touchCopy?"Lift off WEB to fly on. Hold the up arrow to build speed.":"Let go as you rise to fly. Hold the other mouse button to switch hands."):
-        air?(touchCopy?"Hold WEB to catch. Use the arrows to steer in the air.":"Hold left or right click to catch a ledge. Steer with WASD."):
-        touchCopy?"Tap JUMP, then aim at a high edge and hold WEB.":"Hold left or right click to swing from that side. Release to fly.");
+      set(ui.phase,car?"ROOFLINE / STREET":onWall?"ROOFLINE / WALL GRIP":attached?"ROOFLINE / "+grip:air?"ROOFLINE / AIRBORNE":"ROOFLINE / FREE ROAM");
+      set(ui.missionTitle,car?"Take the long way":onWall?(mantle!==null?"Over the ledge":"Make the climb"):attached?(dual?"Both lines holding":"Carry your speed"):reachWall?"Wall within reach":ledgeReady===false?"Pick a surface":"Find your line");
+      set(ui.missionBody,car?(touchCopy?"Stop and tap USE to exit. Pause to return to the launch roof.":"Stop and use E to get out; R returns to the roof."):
+        onWall?(touchCopy?"Hold up to climb. Down drops; tap JUMP to leap clear.":"Hold W to climb; A/D moves along the wall. S drops, Space leaps clear."):
+        attached?(touchCopy?"Lift off WEB to let go. Hold up to build speed.":dual?"Release either button to drop that line. Release both to fly.":left?"Release left mouse to fly. Hold right mouse to add a second line.":right?"Release right mouse to fly. Hold left mouse to add a second line.":"Release Q to fly. Hold either mouse button for a hand line."):
+        reachWall?(touchCopy?"Hold up toward the wall to climb.":"Hold W toward the wall to climb."):
+        ledgeReady===false?noTarget:
+        leadReady?"Hold toward the marked surface as you pass it.":
+        touchCopy?"Aim at a surface above you and hold WEB.":air?"Aim at a wall or roof. Hold either mouse button to catch.":"Aim at a solid wall or roof, then hold either mouse button.");
       set(ui.targetName,localRadar?"LOCAL DISTRICT":"MIDTOWN");
-      set(ui.speedValue,car?String(Math.round(Math.abs(job.car.speed)*Engine.KPH_PER_SPEED)).padStart(2,"0"):attached?"SWING":air?"AIRBORNE":"READY");
-      set(ui.motionLabel,car?"KM/H":attached?"LINE SET":air?"FIND AN EDGE":"ON FOOT");
-      set(ui.tripLabel,car?"CAR BODY":"LINE");
-      ui.health.value=car?100-job.damage:attached?Math.min(100,Math.round((swing.rope.length||0)/2)):0;
-      ui.health.setAttribute("aria-label",car?"Vehicle condition":"Relative swing line length");
-      set(ui.rep,car?"FREE DRIVE":attached?Math.round(swing.rope.length*(district.metersPerUnit||.2))+" M":"FREE ROAM");
-      routes.hidden=true;set(ui.moveKey,car?"WASD Drive":"WASD Steer");set(ui.actionKey,car?"SPACE Handbrake":"SPACE Jump");
-      const raw=Engine3D.context(state),prompt=car&&raw==="Exit vehicle"?"E · Exit vehicle":traverse&&swing.grounded&&swing.y<2&&raw.startsWith("Enter")?"E · Enter sedan":"";
+      set(ui.speedValue,car?String(Math.round(Math.abs(job.car.speed)*Engine.KPH_PER_SPEED)).padStart(2,"0"):onWall?"CLIMB":attached?"SWING":air?"AIRBORNE":"READY");
+      set(ui.motionLabel,car?"KM/H":onWall?(mantle!==null?"MANTLING":"WALL GRIP"):attached?grip:air?"FIND AN EDGE":"ON FOOT");
+      set(ui.tripLabel,car?"CAR BODY":onWall?"LEDGE":"LINE");
+      ui.health.value=car?100-job.damage:onWall?(mantle??0):attached?Math.min(100,Math.round(Math.max(...lines.map(line=>line.length||0))/2)):0;
+      ui.health.setAttribute("aria-label",car?"Vehicle condition":onWall?"Ledge mantle progress":"Relative swing line length");
+      set(ui.rep,car?"FREE DRIVE":onWall?(mantle!==null?mantle+"%":touchCopy?"HOLD UP":"HOLD W"):attached?(dual?"L + R":Math.round((lines[0].length||0)*(district.metersPerUnit||.2))+" M"):"FREE ROAM");
+      routes.hidden=true;set(ui.moveKey,car?"WASD Drive":onWall?"WASD Climb":"WASD Steer");set(ui.actionKey,car?"SPACE Handbrake":onWall?"SPACE Leap":"SPACE Jump");
+      const raw=Engine3D.context(state),prompt=car&&raw==="Exit vehicle"?"E · Exit vehicle":canBoard?"E · Enter sedan":reachWall?(touchCopy?"Hold UP":"Hold W · Climb wall"):"";
       ui.hint.hidden=mode!=="play"||!prompt;if(prompt)set(ui.hint,prompt);
       paintMap(null,actor);return;
     }
+    document.body.dataset.anchor="";document.body.dataset.traverse="";document.body.dataset.lines="0";
     document.body.dataset.rope="free";
     ui.balance.setAttribute("aria-label","Fictional credits");ui.health.setAttribute("aria-label","Vehicle condition");set(ui.tripLabel,"CAR BODY");
     set(ui.phase,free?"OFF DUTY / FREE ROAM":"DISPATCH / JOB "+String(job.completed+1).padStart(2,"0"));
@@ -444,17 +595,18 @@
   function frame(ms){
     if(halted)return;
     const dt=last?Math.min(.11,(ms-last)/1000):0;last=ms;
+    webBudget=2;
     if(mode==="play"){
       for(const k of allInput)input[k]=false;
       for(const code of pressed)if(binding[code])input[binding[code]]=true;for(const k of touch.values())input[k]=true;
       accumulator+=dt;
-      for(let n=0;accumulator>=1/60&&n<8;n++){
+      for(let n=0;accumulator>=FIXED_STEP&&n<8;n++){
         if(roofing()){
-          if(webHeld())crawlWeb();
-          SwingEngine.step(state.swing,{forward:input.throttle,back:input.brake,left:input.left,right:input.right,jump:jumpQueued,sprint:input.sprint,reelIn:pressed.has("KeyZ"),reelOut:pressed.has("KeyX")},1/60,camera.yaw);
+          updateHeldLines();
+          SwingEngine.step(state.swing,{forward:input.throttle,back:input.brake,left:input.left,right:input.right,jump:jumpQueued,sprint:input.sprint,climb:pressed.has("KeyE")||input.climb,reelIn:pressed.has("KeyZ"),reelOut:pressed.has("KeyX")},FIXED_STEP,camera.yaw);
           jumpQueued=false;
-        }else Engine3D.step(state,input,1/60,camera.yaw);
-        accumulator-=1/60;
+        }else Engine3D.step(state,input,FIXED_STEP,camera.yaw);
+        accumulator-=FIXED_STEP;
       }
     }
     if(!document.hidden&&(mode==="play"||ms-renderAt>96)){
@@ -463,7 +615,7 @@
       catch(err){console.error(err);halted=true;fault("The city renderer stopped. Reload to retry.");return;}
       renderAt=ms;
     }
-    if(ms-uiAt>=95){uiAt=ms;hud();showTargets();if(ms>toastUntil)ui.toast.hidden=true;}
+    if(ms-uiAt>=95){uiAt=ms;showTargets();hud();if(ms>toastUntil)ui.toast.hidden=true;}
     requestAnimationFrame(frame);
   }
   menu("title",false);hud();requestAnimationFrame(frame);

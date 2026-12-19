@@ -132,8 +132,8 @@
     const entry=variants.find(v=>String(v.id).includes("entry"))||variants[0],windows=variants.filter(v=>v!==entry);
     const safeWindows=windows.length?windows:variants;
     let key="",tris=0,count=0;
-    function fit(c,skipCore){
-      const next=[Math.floor(c.tx/25),Math.floor(c.tz/25),stream?.revision??0,skipCore].join(":");
+    function fit(c,skipCore,coverage){
+      const next=[Math.floor(c.tx/25),Math.floor(c.tz/25),stream?.revision??0,skipCore,coverage?.revision??-1].join(":");
       if(next===key)return;
       key=next;tris=0;count=0;
       for(const g of groups)g.slots.length=0;
@@ -141,6 +141,7 @@
       if(!skipCore)for(const sample of (core.buildings||[]))source.push(sample);
       const candidates=[];
       for(const block of source){
+        if(coverage?.lots.has(block.id))continue;
         const cx=block.x+block.w*.5,cz=block.y+block.h*.5;
         const d0=Math.hypot(cx-c.tx,cz-c.tz);
         if(d0>350+Math.max(block.w,block.h)*.45)continue;
@@ -193,9 +194,9 @@
       gl.uniform1f(uniforms.uGlass,/glass|glaz/i.test(String(m.id)+" "+String(m.name)));
       gl.uniform1f(uniforms.uMatR,val(m.roughnessFactor,.76));
     }
-    function draw(vp,c,skipCore=false){
+    function draw(vp,c,skipCore=false,coverage=null){
       if(!ready)return;
-      fit(c,skipCore);
+      fit(c,skipCore,coverage);
       if(!count)return;
       gl.useProgram(program);gl.uniformMatrix4fv(uniforms.uVP,false,vp);gl.uniform3f(uniforms.uEye,c.x,c.y,c.z);
       gl.uniform1i(uniforms.uColor,0);gl.uniform1i(uniforms.uNormal,1);gl.uniform1i(uniforms.uRough,2);

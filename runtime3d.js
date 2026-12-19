@@ -147,38 +147,52 @@
     }
     return best;
   }
-  function camera(yaw=0){return {yaw,pitch:13*DEG,manualUntil:0,orbitHold:false,distance:0,x:0,y:0,z:0,tx:0,ty:0,tz:0,fov:53*DEG,seenMode:null,flying:0,verticalLead:0};}
+  function camera(yaw=0){return {yaw,pitch:13*DEG,manualUntil:0,orbitHold:false,distance:0,x:0,y:0,z:0,tx:0,ty:0,tz:0,fov:53*DEG,seenMode:null,flying:0,verticalLead:0,firstPerson:false,roofLook:false,walkingPhase:0};}
   function orbit(c,dx,dy,seconds){
-    c.yaw=(c.yaw-dx*.0065)%TAU;c.pitch=clamp(c.pitch+dy*.0045,-29*DEG,46*DEG);
+    const roof=c.firstPerson||c.roofLook;
+    c.yaw=(c.yaw+dx*(roof?.0053:-.0065))%TAU;
+    c.pitch=clamp(c.pitch+dy*.0045,(roof?-78:-29)*DEG,(roof?76:46)*DEG);
     c.manualUntil=seconds+2.4;
   }
   function mouseLook(c,dx,dy,seconds){
     if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
     // Positive horizontal relative motion looks right; negative vertical motion looks up.
     c.yaw=(c.yaw+clamp(dx,-300,300)*.0053)%TAU;
-    c.pitch=clamp(c.pitch+clamp(dy,-300,300)*.0045,-37*DEG,55*DEG);
+    const roof=c.firstPerson||c.roofLook;
+    c.pitch=clamp(c.pitch+clamp(dy,-300,300)*.0045,(roof?-78:-37)*DEG,(roof?76:55)*DEG);
     c.manualUntil=seconds+2.4;
   }
   function align(c,actor,seconds){
-    c.yaw=actor.angle;c.pitch=13*DEG;c.manualUntil=seconds+.2;
+    c.yaw=actor.angle;c.pitch=(c.firstPerson?-5:13)*DEG;c.manualUntil=seconds+.2;
   }
   function update(c,state,world,seconds,dt,aspect){
     const car=state.mode==="car",focus=car?state.drive.car:state.player,swap=c.seenMode!==state.mode;
-    if(swap&&car)align(c,focus,seconds);
-    if(car&&!c.orbitHold&&seconds>c.manualUntil&&Math.abs(focus.speed)>4){
+    c.roofLook=!!state.swing;
+    // Preserve the look angles in Roofline, including when changing view or
+    // briefly boarding a car. Keep legacy Delivery chase behavior separate.
+    if(swap&&car&&!c.roofLook)align(c,focus,seconds);
+    if(car&&!c.roofLook&&!c.orbitHold&&seconds>c.manualUntil&&Math.abs(focus.speed)>4){
       const goal=focus.angle+(focus.speed<-9?Math.PI:0);
       c.yaw+=angle(c.yaw,goal)*(1-Math.exp(-2.8*dt));
       c.pitch=approach(c.pitch,11*DEG,2,dt);
     }
     c.seenMode=state.mode;
     const swing=car?null:state.swing, air=!!swing&&!swing.grounded;
-    const speed=car?Math.max(0,Math.abs(focus.speed)):air?Math.hypot(swing.vx,swing.vz):0;
+    const speed=car?Math.max(0,Math.abs(focus.speed)):air?Math.hypot(Number(swing.vx)||0,Number(swing.vz)||0):0;
     const elevation=car?0:Math.max(0,Number(focus.elevation)||0);
-    if(air && !c.orbitHold && seconds>c.manualUntil && speed>42){
-      // The camera keeps the chosen view; only gently follows when the player is almost aligned.
-      const toward=Math.atan2(swing.vz,swing.vx),swingTurn=angle(c.yaw,toward);
-      if(Math.abs(swingTurn)<.80)c.yaw+=swingTurn*(1-Math.exp(-.68*dt));
+    if(c.firstPerson&&!car){
+      const walk=swing?.grounded&&!swing?.climb?Math.max(0,Number(focus.speed)||0):0;
+      c.walkingPhase=(c.walkingPhase+walk*dt*.47)%TAU;
+      const sway=Math.sin(c.walkingPhase)*Math.min(.12,walk*.0052);
+      const cosy=Math.cos(c.yaw),siny=Math.sin(c.yaw),cp=Math.cos(c.pitch),sp=Math.sin(c.pitch);
+      c.x=focus.x;c.y=elevation+7.55+sway;c.z=focus.y;
+      c.tx=c.x+18*cosy*cp;c.ty=c.y-18*sp;c.tz=c.z+18*siny*cp;
+      const view=(aspect<.78?75:66)*DEG+Math.min(4*DEG,speed*.00031);
+      c.fov=approach(c.fov,view,8,dt);
+      c.distance=0;c.airborne=air;
+      return c;
     }
+    c.airborne=air;
     c.flying=approach(c.flying,air?1:0,3.8,dt);
     c.verticalLead=approach(c.verticalLead,air?clamp(swing.vy*.049,-4.6,5.3):0,3.6,dt);
     const aimY=elevation+(car?4.9:5.3),fx=focus.x,fz=focus.y;
@@ -188,7 +202,14 @@
     if(!c.distance||swap)c.distance=clear;else if(clear<c.distance)c.distance=clear;else c.distance=approach(c.distance,clear,7,dt);
     c.x=fx+dx*c.distance;c.y=aimY+dy*c.distance;c.z=fz+dz*c.distance;
     const lead=car?7:4+c.flying*(1.0+Math.min(3.0,speed*.023));
-    c.tx=fx+Math.cos(c.yaw)*lead; c.tz=fz+Math.sin(c.yaw)*lead;c.ty=aimY+(car?.75:2.2)+Math.max(0,-c.pitch)*24+c.verticalLead;
+    if(c.roofLook){
+      // Collision changes follow distance only, never the optical yaw/pitch.
+      const cp=Math.cos(c.pitch);
+      c.tx=c.x+22*Math.cos(c.yaw)*cp;c.ty=c.y-22*Math.sin(c.pitch);c.tz=c.z+22*Math.sin(c.yaw)*cp;
+    }else{
+      c.tx=fx+Math.cos(c.yaw)*lead;c.tz=fz+Math.sin(c.yaw)*lead;
+      c.ty=aimY+(car?.75:2.2)+Math.max(0,-c.pitch)*24+c.verticalLead;
+    }
     c.fov=approach(c.fov,(aspect<.78?63:53)*DEG+Math.min(6*DEG,speed*(car?.00063:.00075)),3.7,dt);
     return c;
   }
@@ -200,7 +221,7 @@
     let gl=modern||canvas.getContext("webgl",{alpha:true,antialias:true,depth:true,preserveDrawingBuffer:false,powerPreference:"default"});
     if(!gl)throw Error("This browser couldn't start WebGL.");
     let atmosphere=null;
-    if(modern)try{atmosphere=api.Atmosphere(canvas,gl);}catch(e){console.warn("Atmosphere unavailable",e);}
+    if(modern)try{atmosphere=api.Atmosphere(canvas,gl,world);}catch(e){console.warn("Atmosphere unavailable",e);}
     function compile(type,source){
       const shader=gl.createShader(type);
       const high=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision>0;
@@ -222,6 +243,7 @@
     let buildings=null;try{buildings=api.BuildingRender?.make(gl,core,stream)||null;}catch(err){console.warn("Authored facade renderer unavailable.",err);}
     let hero=null; try{hero=api.PlayerRender?.create(gl)||null;}catch(err){console.warn("Optional courier renderer did not start.",err);}
     let sedan=null;try{sedan=api.VehicleRender?.create(gl)||null;}catch(err){console.warn("Optional sedan renderer did not start.",err);}
+    let hands=null;try{hands=api.Hands3D?.create(gl)||null;}catch(err){console.warn("Optional first-person hands did not start.",err);}
     const heroEye=new Float32Array(3), actorView={};
     const cityMesh=api.City3D.build(core,{streaming:!!stream}),city=cityMesh.vertices,fixed=gl.createBuffer(),dynamic=gl.createBuffer();
     if(!(city instanceof Float32Array)||city.length<18||city.length%18)throw Error("City vertex data is invalid.");
@@ -272,17 +294,19 @@
       gl.drawArrays(gl.TRIANGLES,0,vertices);
     }
     const chunkBuffers=new Map();
-    let seenRevision=-1, surrounding=[];
-    function chunkDraw(){
+    let seenRevision=-1,lastCover=null,lastRoadCover=null,surrounding=[];
+    function chunkDraw(cover,roadCover){
       if(!stream||!api.StreamVisual)return;
-      if(seenRevision!==stream.revision){
-        seenRevision=stream.revision;
+      if(seenRevision!==stream.revision||cover!==lastCover||roadCover!==lastRoadCover){
+        seenRevision=stream.revision;lastCover=cover;lastRoadCover=roadCover;
         surrounding=stream.activeChunks().map(chunk=>{
-          let q=chunkBuffers.get(chunk.id);
-          if(q){chunkBuffers.delete(chunk.id);chunkBuffers.set(chunk.id,q);return q;}
-          const data=api.StreamVisual.ground(chunk),buf=gl.createBuffer();
+          const skipVolumes=!!cover?.cells.has(chunk.id),skipGround=!!roadCover?.cells.has(chunk.id);
+          const key=chunk.id+(skipVolumes?":authored":":lite")+(skipGround?":wet":":paving");
+          let q=chunkBuffers.get(key);
+          if(q){chunkBuffers.delete(key);chunkBuffers.set(key,q);return q;}
+          const data=api.StreamVisual.ground(chunk,{skipVolumes,skipGround}),buf=gl.createBuffer();
           gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-          q={buf,count:data.length/6};chunkBuffers.set(chunk.id,q);return q;
+          q={buf,count:data.length/6};chunkBuffers.set(key,q);return q;
         });
         while(chunkBuffers.size>36){
           const id=chunkBuffers.keys().next().value,old=chunkBuffers.get(id);
@@ -293,6 +317,7 @@
     }
     function render(state,c,detail){
       const aspect=width/Math.max(height,1);
+      c.viewportHeight=height;
       const loaded=!!atmosphere?.city;
       look(view,c.x,c.y,c.z,c.tx,c.ty,c.tz);project(vp,view,aspect,c.fov);
       select(base,c);surface?.bind(false);
@@ -307,7 +332,9 @@
       if(atmosphere){atmosphere.begin(c,detail.time,width,height);select(base,c);}
       else gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.uniform1f(base.mirror,0);
-      surface?.bind(true);if(!loaded)draw(fixed,city.length/6);chunkDraw();surface?.bind(false);
+      const coverage=loaded?atmosphere.streamCoverage:null;
+      const roadCoverage=loaded?atmosphere.streamRoadCoverage:null;
+      surface?.bind(true);if(!loaded)draw(fixed,city.length/6);chunkDraw(coverage,roadCoverage);surface?.bind(false);
       if(reflection&&!loaded){
         const r=reflection;
         select(r.wet,c);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,r.tex);
@@ -315,10 +342,11 @@
         gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
         draw(r.floor,r.floorCount);gl.depthMask(true);gl.disable(gl.BLEND);select(base,c);
       }
-      if(buildings?.ready){buildings.draw(vp,c,loaded);select(base,c);surface?.bind(false);}
-      const useHero=!!hero?.ready && state.mode==="foot";
+      if(buildings?.ready){buildings.draw(vp,c,loaded,coverage);select(base,c);surface?.bind(false);}
+      const eyesOnly=c.firstPerson&&state.mode==="foot";
+      const useHero=!eyesOnly&&!!hero?.ready&&state.mode==="foot";
       const useSedan=!!sedan?.ready;
-      Object.assign(actorView,detail,{hidePlayer:useHero,hideCar:useSedan});
+      Object.assign(actorView,detail,{hidePlayer:eyesOnly||useHero,hideCar:useSedan});
       const actors=api.Actors3D.build(state,actorView);
       if(actors.length){
         gl.bindBuffer(gl.ARRAY_BUFFER,dynamic);
@@ -327,8 +355,9 @@
       }
       if(useHero||useSedan){heroEye[0]=c.x;heroEye[1]=c.y;heroEye[2]=c.z;}
       if(useHero)hero.draw(state.player,vp,heroEye,detail.time,state.swing||null);
-      if(state.swing?.rope&&api.SwingVisual){
-        const rope=api.SwingVisual.build(state,c,detail.time);
+      if((state.swing?.ropes?.length||state.swing?.rope)&&api.SwingVisual){
+        const handPositions=eyesOnly&&hands?api.Hands3D.handPoints?.(state,c,detail.time,{width,height}):null;
+        const rope=api.SwingVisual.build(state,c,detail.time,handPositions);
         if(rope.length){
           select(base,c);surface?.bind(false);
           gl.bindBuffer(gl.ARRAY_BUFFER,ropeBuffer);
@@ -338,9 +367,12 @@
       }
       if(useSedan)sedan.draw(state.drive.car,vp,heroEye,detail.time,state.mode==="car",state.drive.distanceTravelled);
       atmosphere?.end();
+      if(eyesOnly&&hands)hands.draw(state,c,detail.time,{width,height});
     }
     measure();
-    return {render,measure};
+    return {render,measure,get detailedCity(){return atmosphere?.city===true;},
+      get streamedArt(){return atmosphere?.streamedArt||null;},
+      get streamedRoads(){return atmosphere?.streamedRoads||null;}};
   }
   api.Runtime3D={create,camera,orbit,mouseLook,align,update};
 })();

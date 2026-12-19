@@ -162,7 +162,7 @@ void main(){
  c+=(hash(gl_FragCoord.xy+floor(clock*17.))-.5)*.009;
  gl_FragColor=vec4(c,1.);
 }`;
-api.Atmosphere=(canvas,gl)=>{
+api.Atmosphere=(canvas,gl,world)=>{
  const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:true,antialias:false});
  const camera=new T.PerspectiveCamera(53,1,.65,1600),screen=new T.OrthographicCamera(-1,1,1,-1,0,1);
  const target=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)});
@@ -178,7 +178,7 @@ api.Atmosphere=(canvas,gl)=>{
  }
  const clouds=quad(sky),bloom=quad(glow),post=quad(finish),towers=skyline();
  const scene=new T.Scene();clouds.renderOrder=-1;scene.add(clouds,towers);
- const district=midtown(renderer,noise);
+ const district=midtown(renderer,noise,world);
  function raw(){
    gl.bindVertexArray(null);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
@@ -187,6 +187,10 @@ api.Atmosphere=(canvas,gl)=>{
  raw();
  return {
    get city(){return district.ready;},
+   get streamCoverage(){return district.streamCoverage;},
+   get streamedArt(){return district.streamedArt;},
+   get streamRoadCoverage(){return district.streamRoadCoverage;},
+   get streamedRoads(){return district.streamedRoads;},
    begin(c,time,w,h){
      renderer.resetState();
      if(target.width!==w||target.height!==h){

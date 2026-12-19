@@ -4,7 +4,7 @@
   const api = root.Midnight || (root.Midnight = {});
   const seen = new WeakMap();
   const empty = new Float32Array();
-  const launchSeconds = 0.10;
+  const launchSeconds = 0.10, windUpSeconds = 0.020;
   const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const minus = (a,b) => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
   const scaled = (a,s) => [a[0]*s,a[1]*s,a[2]*s];
@@ -63,37 +63,60 @@
     }
   }
 
-  function build(state,camera,time) {
-    if (!state || !state.player || !camera || ![camera.x,camera.y,camera.z].every(finite)) return empty;
-    const p=state.player;
-    const swing=state.swing || p.swing;
-    const rope=swing && swing.rope, tether=rope && rope.anchor;
-    const end=anchorPoint(tether);
-    const x=swing&&finite(swing.x)?swing.x:p.x, z=swing&&finite(swing.z)?swing.z:p.y;
-    if (!end || ![x,z].every(finite) || state.mode==="car") {
-      seen.delete(state);
-      return empty;
+  function slotFor(side) {
+    if (side===-1 || side==="left" || side==="L") return "left";
+    if (side===1 || side==="right" || side==="R") return "right";
+    return null;
+  }
+
+  function castFrom(slot, origins, state, swing, rope, camera, shoulder, eye) {
+    const p=state.player, distinct=origins && (Object.hasOwn(origins,"left")||Object.hasOwn(origins,"right"));
+    const explicit=anchorPoint(distinct?origins[slot]:origins);
+    const matchingLegacy=!camera.firstPerson && (!swing.ropes || swing.ropes.length===1 || swing.rope===rope);
+    const rig=explicit || (!camera.firstPerson?anchorPoint(p.webHands?.[slot]):null)
+      || (matchingLegacy?anchorPoint(p.webHand):null);
+    if (rig && length(minus(rig,shoulder))<12) return rig;
+    if (camera.firstPerson && slot) {
+      const forward=unit([camera.tx-camera.x,camera.ty-camera.y,camera.tz-camera.z]);
+      const right=forward && unit(cross(forward,[0,1,0]));
+      if (right && forward) {
+        const up=unit(cross(right,forward));
+        const q=slot==="left"?-.27:.27;
+        return plus(eye,plus(scaled(forward,1.42),plus(scaled(right,q),scaled(up,-.28))));
+      }
     }
-    const elevation=finite(swing.y)?swing.y:finite(p.elevation)?p.elevation:0;
-    const shoulder=[x,elevation+5.7,z];
-    const rigHand=anchorPoint(p.webHand);
-    const start=rigHand && length(minus(rigHand,shoulder))<12 ? rigHand : shoulder;
-    const eye=[camera.x,camera.y,camera.z];
+    if (slotFor(rope.side)) {
+      const a=finite(p.angle)?p.angle:finite(swing.heading)?swing.heading:0, sign=slot==="left"?-1:1;
+      return plus(shoulder,[-Math.sin(a)*.68*sign,0,Math.cos(a)*.68*sign]);
+    }
+    return shoulder;
+  }
+
+  function appendRope(data, slot, tracks, state, swing, rope, camera, time, origins, x, elevation, z, eye) {
+    const tether=rope.anchor, end=anchorPoint(tether);
+    if (!end) return;
+    const shoulder=[x,elevation+5.7,z], start=castFrom(slot,origins,state,swing,rope,camera,shoulder,eye);
     const d=minus(end,start), chord=length(d);
-    if (!(chord > .2) || chord > 1500) return empty;
+    if (!(chord > .2) || chord > 1500) return;
     const tangent=scaled(d,1/chord);
     const now=finite(time) ? time : 0;
-    const sequence=rope.serial ?? tether.id ?? null;
-    const key=end.join(",")+":"+String(sequence);
-    let old=seen.get(state);
+    const key=rope.serial!=null?"serial:"+rope.serial : tether.id!=null?"anchor:"+tether.id:end.join(",");
+    let old=tracks[slot];
     if (!old || old.key!==key || now<old.birth){
-      old={key,birth:now};
-      seen.set(state,old);
+      old={key,birth:now,lastAt:now,lastLength:rope.length,reel:0};
+      tracks[slot]=old;
     }
     const reportedAge=finite(rope.age)?rope.age:(finite(swing.time)&&finite(rope.attachedAt)?swing.time-rope.attachedAt:null);
     const age=Math.max(0,reportedAge===null?now-old.birth:reportedAge);
-    const progress=clamp(age/launchSeconds,0,1);
-    if (progress===0) return empty;
+    if(now>old.lastAt && finite(rope.length) && finite(old.lastLength)) {
+      const dt=Math.max(.006,Math.min(.10,now-old.lastAt));
+      const measured=clamp((old.lastLength-rope.length)/(dt*28),-1,1);
+      old.reel+=(measured-old.reel)*(1-Math.exp(-dt*15));
+      old.lastLength=rope.length;
+      old.lastAt=now;
+    }
+    const progress=clamp((age-windUpSeconds)/(launchSeconds-windUpSeconds),0,1);
+    if (progress===0) return;
     // The visible leading end travels quickly out from the hand; sag blends in only after contact.
     const reached=progress>=1, reveal=reached?1:1-(1-progress)**1.11;
     const physicalChord=Math.hypot(end[0]-x,end[1]-(elevation+5.4),end[2]-z);
@@ -104,7 +127,9 @@
     const fov=finite(camera.fov) && camera.fov>.1 && camera.fov<2.5?camera.fov:Math.PI*53/180;
     const height=finite(camera.viewportHeight) && camera.viewportHeight>80?camera.viewportHeight:760;
     const pixelSize=2*Math.tan(fov*.5)/height;
-    const pos=[], across=[], widths=[], shades=[], data=[];
+    const first=camera.firstPerson===true;
+    const ahead=first?unit([camera.tx-camera.x,camera.ty-camera.y,camera.tz-camera.z]):null;
+    const pos=[], across=[], widths=[], shades=[];
     let last;
     for (let i=0;i<=n;i++) {
       const t=i/n*reveal, belly=4*t*(1-t), point=plus(start,scaled(d,t));
@@ -115,20 +140,58 @@
       last=side;
       const distance=length(view);
       const base=0.087+0.043*(1-t);
-      const width=Math.max(base, Math.min(.54,pixelSize*distance*(t<.85?0.96:.81)));
-      // Fine bright core with opposite cool and warm-toned edges. No bloom or alpha required.
-      const mark=(1+Math.sin(t*32.5+1.2))*0.5;
+      const depth=ahead?Math.max(.15,-dot(view,ahead)):distance;
+      // Projection-aware thickness: about 2–3.5 px along a first-person line; a narrower hand exit.
+      const tip=smooth(clamp(t/.115,0,1)), screenScale=1.05+.69*tip;
+      const width=first?Math.min(.39,pixelSize*depth*screenScale,
+          t<.03?.024+t*.76:.39)
+        :Math.max(base,Math.min(.56,pixelSize*distance*(t<.85?1.07:.94)));
+      // Small travelling twist in the inner fibres, brighter as the line locks or winds.
+      const matching=slot==="left";
+      const pulse=.5+.5*Math.cos(t*30.3 + age*(old.reel>.22?13.9:old.reel<-.22?-9.0:5.4));
+      const ping=reached?(1-smooth(clamp((age-launchSeconds)/.24,0,1)))*.32:.23;
+      const fiber=clamp(.20*pulse + .33*Math.abs(old.reel)+ping + (rope.tense?.24:.045),0,1);
+      const core=[.90+.080*fiber,.94+.053*fiber,.974+.026*fiber];
+      const cool=[.52+.21*fiber,.70+.20*fiber,.83+.134*fiber];
+      const warm=[.76+.16*fiber,.78+.148*fiber,.73+.185*fiber];
+      const rail=first?.88:1;
       pos.push(point); across.push(side);
-      widths.push(width*(1-.30*t)*(reached?1:0.79+.21*progress));
-      shades.push([[.31,.43,.49], [.65,.77,.83], [.88+.037*mark,.93+.024*mark,.95+.019*mark],
-        [.79,.81,.76],[.44,.48,.47]]);
+      widths.push(width*(1-.17*t)*(reached?1:0.87+.13*progress));
+      shades.push([[.34*rail,.49*rail,.59*rail], matching?cool:warm,core,
+        matching?warm:cool,[.48*rail,.54*rail,.57*rail]]);
     }
     drawRibbon(data,pos,across,widths,shades);
     const flash=(age-launchSeconds)/0.125;
     if (reached && flash<=1) attachAccent(data,end,tangent,eye,flash,widths[widths.length-1]);
-    return new Float32Array(data);
+  }
+
+  function build(state,camera,time,origins=null) {
+    if (!state || !state.player || !camera || ![camera.x,camera.y,camera.z].every(finite)) return empty;
+    const p=state.player, swing=state.swing || p.swing;
+    if (!swing || state.mode==="car") { seen.delete(state); return empty; }
+    const x=finite(swing.x)?swing.x:p.x, z=finite(swing.z)?swing.z:p.y;
+    if (![x,z].every(finite)) { seen.delete(state); return empty; }
+    const available=Array.isArray(swing.ropes)?swing.ropes:swing.rope?[swing.rope]:[];
+    const bySide={left:null,right:null};
+    for(const r of available){
+      if (!r || !anchorPoint(r.anchor)) continue;
+      const slot=slotFor(r.side)||(!bySide.right?"right":"left");
+      if (!bySide[slot]) bySide[slot]=r;
+    }
+    if (!bySide.left && !bySide.right) { seen.delete(state); return empty; }
+    const tracks=seen.get(state)||{left:null,right:null};
+    seen.set(state,tracks);
+    const elevation=finite(swing.y)?swing.y:finite(p.elevation)?p.elevation:0;
+    const eye=[camera.x,camera.y,camera.z], data=[];
+    for(const slot of ["left","right"]){
+      if(!bySide[slot]) {tracks[slot]=null;continue;}
+      appendRope(data,slot,tracks,state,swing,bySide[slot],camera,time,origins,x,elevation,z,eye);
+    }
+    return data.length?new Float32Array(data):empty;
   }
   const visual={build,launchSeconds};
   api.SwingVisual=visual;
   if(typeof module==="object"&&module.exports)module.exports=visual;
 })(globalThis);
+
+

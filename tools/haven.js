@@ -74,6 +74,7 @@ export async function dressDistrict(items){
      const def=finishes.find(a=>a[0].test(m.name));
      if(!def)throw new Error('Missing surface '+m.name);
      const [,name,scale,tint]=def;
+     m.userData.rooflineTileMeters=scale;
      project(o,scale,false);
      if(done.has(m))return;done.add(m);
      const pane=/Window|Low-E/.test(m.name),tube=m.name.includes('Tube');

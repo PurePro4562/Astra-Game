@@ -5,6 +5,7 @@ const R=require("../swing-engine.js");
 const Anchors=require("../swing-anchors.js");
 const Stream=require("../worldstream.js");
 const Core=require("../world3d.js");
+const launchHeight=Core.buildings.find(b=>b.name==="West End Theater").height;
 
 function empty(buildings=[]){return {width:800,height:800,isOpen:true,spawn:{x:0,y:0,angle:0},buildings};}
 const ticks=(s,keys,seconds,yaw=0,hz=60)=>{
@@ -90,12 +91,16 @@ test("rooftop landing is solid and stable; street walls block while walking",()=
 
 test("a fresh Roofline start can swing past the first Midtown facade, not stall against it",()=>{
   const w=Stream.create(Core).world;
-  const s=R.create(w,{x:324,y:515,elevation:98,angle:-Math.PI/2});
-  assert.ok(s.grounded&&s.groundY===98);
-  const a=Anchors.pick(w,s,{yaw:-Math.PI/2},{handHeight:R.HAND_HEIGHT,maxRange:R.MAX_REACH});
-  assert.ok(a&&R.attach(s,a,-Math.PI/2));
-  ticks(s,{forward:1},4,-Math.PI/2);
-  assert.ok(s.rope&&s.z<413 && s.speed>18,"local guidance clears the authored arcade corner");
+  const s=R.create(w,{x:324,y:515,elevation:launchHeight,angle:-Math.PI/2});
+  assert.ok(s.grounded&&s.groundY===launchHeight&&launchHeight>=145);
+  const a=Anchors.pick(w,s,{yaw:-Math.PI/2},{handHeight:R.HAND_HEIGHT,maxRange:R.MAX_REACH,traverse:true});
+  assert.ok(a&&R.catchLine(s,a,-Math.PI/2));
+  let clearanceSpeed=0;
+  for(let i=0;i<480;i++){
+    R.step(s,{forward:1},1/120,-Math.PI/2);
+    if(s.z<413&&s.rope)clearanceSpeed=Math.max(clearanceSpeed,s.speed);
+  }
+  assert.ok(clearanceSpeed>42,"local guidance clears the authored arcade corner with momentum");
   R.release(s);ticks(s,{forward:1,right:1},1,-Math.PI/2);
   assert.ok(Number.isFinite(s.elevation));
 });
@@ -121,16 +126,16 @@ test("walking through a streamed seam activates negative chunks and recover clea
   assert.ok(s.z<-25&&stream.stats().focus.iy<0);
   assert.ok(R.attach(s,{x:424,y:80,z:s.z-50},-Math.PI/2));
   ticks(s,{forward:1},.7,-Math.PI/2);
-  assert.ok(R.recover(s,{x:324,y:98,z:515}));
+  assert.ok(R.recover(s,{x:324,y:launchHeight,z:515}));
   assert.ok(s.grounded);
-  assert.deepEqual([s.x,s.y,s.z,s.speed,s.rope],[324,98,515,0,null]);
-  assert.deepEqual([s.player.x,s.player.y,s.player.elevation],[324,515,98]);
+  assert.deepEqual([s.x,s.y,s.z,s.speed,s.rope],[324,launchHeight,515,0,null]);
+  assert.deepEqual([s.player.x,s.player.y,s.player.elevation],[324,515,launchHeight]);
 });
 
 test("mouse launches clear the opposite facade and retain momentum on release",()=>{
   const world=Stream.create(Core).world,yaw=-Math.PI/2;
   for(const side of [-1,1]){
-    const s=R.create(world,{x:336.64,y:509,elevation:98,angle:yaw});
+    const s=R.create(world,{x:336.64,y:509,elevation:launchHeight,angle:yaw});
     const pick=hand=>Anchors.pick(world,s,{yaw},{side:hand,handHeight:R.HAND_HEIGHT,
       traverse:true,maxRange:R.MAX_REACH,idealRange:94,minLift:12,minRange:16});
     const a=pick(side);
@@ -140,12 +145,15 @@ test("mouse launches clear the opposite facade and retain momentum on release",(
     assert.equal(s.rope,rope);
     ticks(s,{},2,yaw);
     assert.ok(s.z<415&&s.speed>45);
-    if(side===-1){
-      assert.ok(R.catchLine(s,pick(1),yaw));
-      assert.equal(s.rope.side,1);
-    }
     const before=[s.vx,s.vy,s.vz];
     assert.ok(R.release(s));
     assert.deepEqual([s.vx,s.vy,s.vz],before);
   }
+  const s=R.create(world,{x:336.64,y:509,elevation:launchHeight,angle:yaw});
+  const pick=side=>Anchors.pick(world,s,{yaw},{side,handHeight:R.HAND_HEIGHT,
+    traverse:true,maxRange:R.MAX_REACH,idealRange:94,minLift:12,minRange:16});
+  assert.ok(R.catchLine(s,pick(-1),yaw));
+  ticks(s,{},.35,yaw);
+  assert.ok(R.catchLine(s,pick(1),yaw));
+  assert.equal(s.rope.side,1);
 });

@@ -151,3 +151,33 @@ body[data-activity="roof"][data-rope="attached"] #reticle::after { background: v
 body.in-menu .catchPoint {display:none}
 body[data-rope="attached"] #reticle { opacity:.38 }
 .grain {opacity:.14}
+
+/* First-person traversal stays legible in either camera. */
+body[data-activity="roof"][data-mode="foot"] #cameraMode { color: #c1e1d7; }
+body[data-activity="roof"][data-view="first"] #reticle::after { background: #edf5ee; }
+body[data-activity="roof"][data-anchor="ready"] #reticle::after { background: #f8bc69; }
+body[data-activity="roof"][data-traverse="climb"] .trip { border-top-color: var(--cyan); }
+body[data-activity="roof"][data-traverse="climb"] #rep { color: #a3dacd; }
+@media (pointer: coarse), (max-width: 640px) {
+  .touch #touchClimb { grid-area: 2 / 6; border-color: #77a49b; color: #c1e1d7; font: 800 9px/1 var(--mono); }
+  .touch #touchClimb.held { background: #b9d9ce; color: #101c1e; }
+}
+
+/* Individual hand cues */
+.catchPoint { --point:#ffedbb; border-color:var(--point); }
+.catchPoint[data-target="attached"] { --point:#a4f1df; background:#1b534a80; border-width:2px; }
+.catchPoint::after { content:attr(data-tag); top:-6px; right:12px; width:auto; height:auto;
+  padding:2px 3px; color:var(--point); background:#101a21; box-shadow:0 0 2px #000;
+  font:800 9px/1 var(--mono); white-space:nowrap; }
+.catchPoint[data-side="right"]::after { left:12px; right:auto; }
+.catchPoint[data-tag=""]::after { display:none; }
+body[data-lines="2"] .trip { border-top-color:var(--cyan); }
+
+/* Native aim feedback */
+body[data-activity="roof"][data-anchor="blocked"] #reticle::after { background:#ff906f; }
+body[data-activity="roof"][data-anchor="absent"] #reticle::after { background:#adbab7; }
+.catchPoint[data-target="assisted"] { --point:#ffcb80; border-style:dashed; }
+
+/* Intent lead cue */
+.catchPoint[data-target="lead"] { --point:#e8dbae; border-style:dotted; box-shadow:0 0 0 2px #172621,0 0 4px #080d0c; }
+body[data-anchor="lead"] #reticle::after { background:#e8dbae; }

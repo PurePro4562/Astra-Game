@@ -11,7 +11,11 @@
   ];
   const buildings=[];
   function add(x,y,w,h,height,tone,name,sign,side){
-    buildings.push({x,y,w,h,height,tone,name,sign,side,hero:!!sign});
+    const landmark=/Idle Hour|Broadcast Tower|North Crown|Marquee Plaza|Ward Tower/.test(name);
+    const grain=(x*13+y*7)%19-9;
+    const spine=x+w>267&&x<548;
+    const rise=name==="West End Theater"?68:Math.max(42,Math.round(height*(landmark?.47:.38))+grain)+(spine?(landmark?21:12):0);
+    buildings.push({x,y,w,h,height:height+rise,artHeight:height,tone,name,sign,side,hero:!!sign});
   }
   add(170,16,91,75,125,"#4f505d","Fulton Building");
   add(267,18,51,74,84,"#63555a","Duffy Tower");

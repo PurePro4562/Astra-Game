@@ -9,7 +9,7 @@
     const t=Math.max(0,Math.min(1,((x-r.x1)*dx+(z-r.y1)*dz)/l));
     return Math.hypot(x-r.x1-dx*t,z-r.y1-dz*t);
   };
-  function ground(chunk) {
+  function ground(chunk,{skipVolumes=false,skipGround=false}={}) {
     const data=[],b=chunk.bounds;
     const push=(a,c)=>data.push(a[0],a[1],a[2],...c);
     function quad(a,b,c,d,col){
@@ -21,9 +21,9 @@
       const rx=(z1-z0)/n*w/2,rz=-(x1-x0)/n*w/2;
       quad([x0-rx,h,z0-rz],[x0+rx,h,z0+rz],[x1+rx,h,z1+rz],[x1-rx,h,z1-rz],col);
     }
-    rect(b.minX,b.minY,b.maxX,b.maxY,-.045,pavement);
+    if(!skipGround)rect(b.minX,b.minY,b.maxX,b.maxY,-.045,pavement);
     const list=chunk.roads||[];
-    list.forEach((r,idx)=>{
+    if(!skipGround)list.forEach((r,idx)=>{
       const dx=r.x2-r.x1,dz=r.y2-r.y1,n=Math.hypot(dx,dz);
       if(n<1)return;
       const ux=dx/n,uz=dz/n,rx=-uz,rz=ux,vertical=Math.abs(dz)>Math.abs(dx);
@@ -57,7 +57,7 @@
       }
     });
     // Volume backing only: the visible lower tiers are the repeated authored facade modules.
-    for(const lot of (chunk.buildings||[])){
+    for(const lot of (skipVolumes?[]:chunk.buildings||[])){
       const a=lot.x,z=lot.y,bx=a+lot.w,bz=z+lot.h,y=lot.height;
       const seed=(Math.sin(a*.0123+z*.0321)+1)*.018;
       const cool=lot.style?.includes("brick")?[.245,.185,.175]:[.19+seed,.203+seed,.228+seed];
@@ -72,3 +72,4 @@
   }
   api.StreamVisual={ground};
 })();
+
