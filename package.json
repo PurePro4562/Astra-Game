@@ -1,0 +1,13 @@
+{
+  "name": "night-shift-port-mercer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An original no-dependency browser driving sandbox.",
+  "scripts": {
+    "start": "node tools/serve.cjs",
+    "test": "node --test tests/engine.test.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101b21"><meta name="description" content="Drive the rain-slick streets of Port Mercer. One job, two destinations, and a reputation to keep."><title>Night Shift • Port Mercer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%2318252b'/%3E%3Cpath d='M5 24V8l11 13V8m3 16 7-16' fill='none' stroke='%23ffd08d' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script defer src="world.js"></script><script defer src="engine.js"></script><script defer src="art.js"></script><script defer src="app.js"></script>
+</head>
+<body class="in-menu">
+<main id="app">
+<canvas id="city" aria-label="Isometric driving view of the fictional district of Port Mercer"></canvas><div class="grain" aria-hidden="true"></div>
+<header class="mast"><div class="brand"><span class="signal" aria-hidden="true"></span><div><b>NIGHT SHIFT</b><small>Port Mercer Dispatch</small></div></div><div class="topActions"><span id="balance" aria-label="Fictional credits">0 CR</span><button id="pause" type="button" aria-label="Pause game" title="Pause (P or Esc)">Ⅱ</button></div></header>
+<section class="dispatch" aria-label="Dispatch"><span class="eyebrow" id="phase">DISPATCH / 01</span><h2 id="missionTitle">Collect the neon sign</h2><p id="missionBody">Park at the arcade and press E.</p><div class="routeChoice" hidden><button id="receiver" type="button">1 · Receiver</button><button id="venue" type="button">2 · After hours</button></div></section>
+<div id="hint" class="hint" hidden></div><aside class="trip"><div class="speed"><b id="speedValue">00</b><small>KM/H</small></div><div class="condition"><small>BODY</small><meter id="health" aria-label="Vehicle condition" min="0" max="100" value="100"></meter><small id="rep">REP 0</small></div></aside>
+<div class="mapBox" aria-label="District map"><canvas id="radar" width="178" height="114" aria-label="Live overview map showing vehicle and destination"></canvas><small id="targetName">PORT MERCER</small></div>
+<div class="touch" aria-label="Touch driving controls"><button data-key="left" aria-label="Steer left">◀</button><button data-key="right" aria-label="Steer right">▶</button><button data-key="brake" aria-label="Brake and reverse">▼</button><button data-key="throttle" aria-label="Accelerate">▲</button><button id="use" aria-label="Interact">USE</button></div>
+<footer class="keys"><span>WASD / ↑↓←→ Drive</span><span>SPACE Handbrake</span><span>E Use</span><span>R Recover</span><span>P Pause</span></footer>
+<div id="overlay" class="overlay"><section class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalText"><div class="kicker">PM / NIGHT OPERATIONS</div><p id="modalIndex" class="eyebrow">DISTRICT 01 &nbsp; / &nbsp; AFTER THE LAST FERRY</p><h1 id="modalTitle">Night<br><em>Shift.</em></h1><p id="modalText">The arcade is closing. Its neon sign needs a ride across Port Mercer. A receiver will pay for the paperwork. A late-night venue will pay for your silence.</p><div id="receipt" class="receipt" hidden></div><div class="modalActions"><button type="button" id="start" class="primary">Clock in →</button><button type="button" id="secondary">How to drive</button><button type="button" id="recoverCar" hidden>Recover car</button></div><p class="footnote">Original browser prototype · Fictional credits only</p></section></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<noscript>Night Shift requires JavaScript. Enable it to drive.</noscript></main></body></html>
