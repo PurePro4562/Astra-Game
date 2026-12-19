@@ -7,10 +7,10 @@ export function midtown(renderer,noise){
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(53,1,.65,760),mirror=camera.clone();
  const pool=new T.WebGLRenderTarget(640,360);
  const size=new T.Vector2(),streetLights=new T.Group();
- scene.add(streetLights,new T.HemisphereLight(0xc3d8ff,0x927882,1.62));
- const sun=new T.DirectionalLight(0xffddbc,1.22);sun.position.set(-.6,1,-.37);scene.add(sun);
- for(const [x,y,z,color] of [[387,42,368,0xff5035],[507,40,379,0xffb146],[466,38,291,0x547cff],[385,32,521,0xff4130],[464,44,628,0xff7151]]){
-   const light=new T.PointLight(color,2650,133,2);light.position.set(x,y,z);streetLights.add(light);
+ scene.add(streetLights,new T.HemisphereLight(0x91baff,0x866885,1.36));
+ const sun=new T.DirectionalLight(0xbdd3ff,.92);sun.position.set(-.6,1,-.37);scene.add(sun);
+ for(const [x,y,z,color] of [[396,46,368,0xff3630],[513,46,379,0x386fff],[470,45,276,0x447aff],[395,47,535,0x265eff],[467,44,628,0xff573e]]){
+   const light=new T.PointLight(color,3950,171,2);light.position.set(x,y,z);streetLights.add(light);
  }
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
  let road=null,ready=false,assets;
@@ -30,7 +30,7 @@ export function midtown(renderer,noise){
    edit.add(m);
    if(m.map)m.map.anisotropy=4;
    if(m.normalMap)m.normalMap.anisotropy=4;
-   if(m.name.includes('Window'))m.emissiveIntensity*=.58;
+   if(m.name.includes('Window'))m.emissiveIntensity*=1.56;
    const pane=/Low-E|Window/.test(m.name);
    const metal=/steel|Galvanized|bronze/.test(m.name);
    m.customProgramCacheKey=()=>wet?'wet':pane?'pane':metal?'metal':'lit';
@@ -66,7 +66,7 @@ export function midtown(renderer,noise){
          vec3 N=inverseTransformDirection(normal,viewMatrix);
          vec3 dir=reflect(-viewRay,N);
          vec2 st=vec2(fract(.56+atan(dir.x,-dir.z)*.159155),.5+asin(clamp(dir.y,-1.,1.))*.31831);
-         vec3 sky=texture2D(panorama,st).rgb*vec3(.61,.71,.93);
+         vec3 sky=texture2D(panorama,st).rgb*vec3(.26,.51,.93);
          vec3 city=texture2D(glassCity,vec2(st.x,.47+dir.y*.28)).rgb;
          vec3 reflectedCity=mix(city,sky,smoothstep(.01,.37,dir.y));
          float f=pow(1.-abs(dot(N,viewRay)),3.);
@@ -84,10 +84,10 @@ export function midtown(renderer,noise){
          vec3 refl=texture2D(reflected,q).rgb*.36;
          refl+=(texture2D(reflected,q+offset).rgb+texture2D(reflected,q-offset).rgb+
              texture2D(reflected,q+offset*2.).rgb+texture2D(reflected,q-offset*2.).rgb)*.16;
-         refl+=vec3(.057,.085,.13);
-         outgoingLight*=.77-.29*water;
-         outgoingLight+=refl*(.14+.65*water)*(.29+.71*fresnel);
-         outgoingLight+=vec3(.44,.25,.086)*lamps*(.1+.39*water);
+         refl+=vec3(.038,.078,.18);
+         outgoingLight*=.81-.27*water;
+         outgoingLight+=refl*(.24+.52*water)*(.29+.71*fresnel);
+         outgoingLight+=vec3(.47,.30,.16)*lamps*(.1+.39*water);
        ` : ''}
        #include <opaque_fragment>`);
    };

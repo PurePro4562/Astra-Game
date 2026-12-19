@@ -63,9 +63,9 @@ export async function dressDistrict(items){
      if(/campaigns/.test(m.name)){
        m=o.material=m.clone();
        project(o,1,true);
-       const id=index++%ads.length;
+       const id=[0,3,2,3,0,1,2,0,1,3][index++%10];
        changes.push(load(ads[id]+'.jpg',true).then(t=>{
-         m.map=m.emissiveMap=t;m.emissive.setHex([0xff9465,0x6eabff,0xffb368,0xff648e][id]);
+         m.map=m.emissiveMap=t;m.emissive.setHex([0xff5641,0x689aff,0x4e99ff,0xff648e][id]);
          m.color.setScalar(.16);
          m.emissiveIntensity=1.12;
        }));

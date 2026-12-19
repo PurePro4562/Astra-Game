@@ -27,7 +27,8 @@ void main(){
  if(skyReady>.5){
    vec2 uv=vec2(fract(.56+atan(r.x,-r.z)*.159155),.5+asin(clamp(r.y,-1.,1.))*.31831);
    vec3 photo=texture2D(panorama,uv).rgb;
-   vec3 dusk=pow(photo,vec3(1.38,1.26,1.1))*vec3(.75,.82,.99);
+   vec3 dusk=pow(photo,vec3(1.31,1.13,1.03))*vec3(.29,.48,.76);
+   dusk+=vec3(.045,.113,.18)*exp(-abs(r.y)*3.);
    gl_FragColor=vec4(dusk,1.);return;
  }
  vec3 moon=normalize(vec3(.31,.295,-1.));
@@ -64,7 +65,7 @@ function skyline(){
    vec3 col=vec3(.045,.068,.112)+.025*n.x+hash(vec2(id))*.043;
    col+=panes*mix(vec3(.27,.42,.57),vec3(.91,.54,.25),hash(vec2(id,floor(q.y))));
    float haze=clamp((dist-480.)*.00067+.135+.28*exp(-max(w.y,0.)*.006),0.,.87);
-   gl_FragColor=vec4(mix(col,vec3(.292,.35,.46),haze),1.);
+   gl_FragColor=vec4(mix(col,vec3(.136,.235,.395),haze),1.);
  }`});
  let seed=8517;
  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
@@ -101,6 +102,14 @@ uniform vec3 eye;
 uniform float clock;
 ${noise}
 float linearZ(vec2 uv){return .65/(1.-texture2D(depthMap,uv).r*(1.-.65/760.));}
+// Integrate a soft column of illuminated mist up to the first visible surface.
+vec3 spill(vec3 ray,float reach,vec3 source,vec3 light){
+ vec3 delta=source-eye;
+ float along=dot(delta,ray);
+ vec3 lateral=delta-ray*along;
+ float visibility=smoothstep(-38.,38.,along)*smoothstep(-26.,45.,reach-along);
+ return light*visibility*exp(-dot(lateral,lateral)*.00046);
+}
 vec3 sheen(vec3 p,vec3 origin,vec3 tint){
  vec3 q=p-origin;
  return tint*exp(-dot(q.xz,q.xz)*.00072-abs(q.y)*.037);
@@ -123,14 +132,21 @@ void main(){
    }
    float mask=1.-smoothstep(.44,.91,max(c.r,max(c.g,c.b)));
    vec3 local=sheen(p,vec3(379.,21.,362.),vec3(1.,.19,.1))+
-              sheen(p,vec3(538.,19.,392.),vec3(.99,.49,.16))+
+              sheen(p,vec3(538.,19.,392.),vec3(.18,.39,1.))+
               sheen(p,vec3(486.,29.,274.),vec3(.18,.53,1.))+
-              sheen(p,vec3(377.,18.,524.),vec3(.95,.22,.47));
+              sheen(p,vec3(377.,18.,524.),vec3(.14,.33,1.));
    c*=mix(vec3(1.),vec3(diffuse*(1.-.054*ao))+local*.85,mask);
    c+=local*.058*mask;
-   float fog=(1.-exp(-range*.00134))*exp(-max(0.,p.y)*.0032);
-   c=mix(c,vec3(.295,.386,.536),fog*.68);
+   float fog=(1.-exp(-range*.0016))*exp(-max(0.,p.y)*.0032);
+   c=mix(c,vec3(.173,.292,.505),fog*.74);
  }
+ vec3 dir=normalize(ray);
+ float depth=length(ray)*z;
+ c+=spill(dir,depth,vec3(391.,51.,374.),vec3(.135,.021,.012))
+   +spill(dir,depth,vec3(392.,48.,543.),vec3(.021,.056,.157))
+   +spill(dir,depth,vec3(484.,47.,273.),vec3(.026,.064,.155))
+   +spill(dir,depth,vec3(522.,52.,374.),vec3(.015,.051,.135))
+   +spill(dir,depth,vec3(378.,38.,210.),vec3(.107,.034,.018));
  vec3 halo=vec3(0.);
  for(int i=0;i<12;i++){
    float a=float(i)*2.4;
@@ -138,10 +154,10 @@ void main(){
    halo+=texture2D(lights,v+t*(3.+float(i)*.7)).rgb;
    halo+=texture2D(lights,v+t*(14.+float(i)*2.9)).rgb*.48;
  }
- c+=halo*.062;
+ c+=halo*.048;
  c=max(vec3(0.),c-vec3(.028,.022,.014))*vec3(1.16,1.106,1.08);
  c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.13);
- c=c/(.91+.26*c*c);
+ c=c/(.94+.19*c*c);
  c*=1.03-.39*dot(v-.5,v-.5);
  c+=(hash(gl_FragCoord.xy+floor(clock*17.))-.5)*.009;
  gl_FragColor=vec4(c,1.);
