@@ -1,6 +1,7 @@
 /* Input, WebGL camera, dispatch HUD and menus. Simulation is independent of the DOM. */
 (() => {
   "use strict";
+  if(document.documentElement.classList.contains("needs-local-server"))return;
   const $=id=>document.getElementById(id);
   const keys=["city","radar","overlay","start","secondary","modalTitle","modalIndex","modalText","receipt","pause","phase","missionTitle","missionBody","receiver","venue","balance","rep","speedValue","motionLabel","health","hint","use","targetName","toast","recoverCar","newShift","cameraMode","touchSprint","moveKey","actionKey","webLegend","extraLegend","touchWeb","touchJump","modeSwap","mastSubtitle","tripLabel","lookLegend","useLegend","touchClimb"];
   const ui=Object.fromEntries(keys.map(k=>[k,$(k)]));

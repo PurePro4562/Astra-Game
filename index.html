@@ -4,6 +4,22 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#151720"><meta name="description" content="Take to the rooftops of a fictional Midtown. Swing through the night or pick up a delivery shift.">
 <title>Night Shift / Roofline</title>
+<script>
+  if (location.protocol === "file:" && !new URLSearchParams(location.search).has("lite")) {
+    document.documentElement.classList.add("needs-local-server");
+  }
+</script>
+<style>
+  #local-launch{display:none}
+  .needs-local-server #app{display:none}
+  .needs-local-server body{display:grid;min-height:100vh;min-height:100dvh;height:auto;overflow:auto;place-items:center;background:#121720;color:#eef2f5;margin:0}
+  .needs-local-server #local-launch{display:block;box-sizing:border-box;width:min(40rem,calc(100% - 2rem));padding:clamp(1.35rem,5vw,3rem);border:1px solid #435564;background:#1c2531;font:1rem/1.55 system-ui,sans-serif}
+  #local-launch h1{color:#f4f6f8;font-size:clamp(2rem,8vw,3.5rem);line-height:1;letter-spacing:-.04em;margin:0 0 1rem;text-transform:none}
+  #local-launch .local-tag{color:#ffca85;font-size:.8rem;font-weight:750;letter-spacing:.16em;text-transform:uppercase}
+  #local-launch a{color:#b9e5ff;text-decoration:underline;text-underline-offset:.2em}
+  #local-launch a:focus-visible{outline:2px solid #ffca85;outline-offset:4px}
+  #local-launch code{color:#ffdcaa;overflow-wrap:anywhere}
+</style>
 <script defer src="atmosphere3d.js"></script>
 <script defer src="hands3d.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%2318252b'/%3E%3Cpath d='M5 24V8l11 13V8m3 16 7-16' fill='none' stroke='%23ffd08d' stroke-width='3'/%3E%3C/svg%3E">
@@ -11,6 +27,13 @@
 <script defer src="world3d.js"></script><script defer src="worldstream.js"></script><script defer src="engine.js"></script><script defer src="engine3d.js"></script><script defer src="city3d.js"></script><script defer src="actors3d.js"></script><script defer src="player-model.js"></script><script defer src="player-render.js"></script><script defer src="vehicle-model.js"></script><script defer src="vehicle-render.js"></script><script defer src="buildings-pack.js"></script><script defer src="building-render.js"></script><script defer src="stream-visual.js"></script><script defer src="surface-maps.js"></script><script defer src="surface3d.js"></script><script defer src="swing-engine.js"></script><script defer src="swing-anchors.js"></script><script defer src="swing-visual.js"></script><script defer src="runtime3d.js"></script><script defer src="app3d.js"></script>
 </head>
 <body class="in-menu" data-mode="setup" data-activity="roof" data-rope="free">
+<main id="local-launch" aria-labelledby="local-launch-title">
+<p class="local-tag">Night Shift / Roofline</p><h1 id="local-launch-title">Start the full game</h1>
+<p>The detailed Midtown city needs a local server. Opening this HTML file directly does not start it.</p>
+<p>On Windows, double-click <strong>Play Roofline.cmd</strong> in this folder. It starts the game server and opens the matching browser tab, with no npm install.</p>
+<p>Or run <code>npm start</code> in this folder, then <a href="http://127.0.0.1:4173/">open the full game</a>.</p>
+<p><a href="?lite">Play Lite instead</a> (simplified city, no server).</p>
+</main>
 <main id="app">
 <canvas id="city" aria-label="First-person rooftop or third-person street view of Midtown at night"></canvas><div class="grain" aria-hidden="true"></div><div class="lookpad" aria-hidden="true"></div><div id="reticle" aria-hidden="true"></div>
 <header class="mast"><div class="brand"><span class="signal" aria-hidden="true"></span><div><b>NIGHT SHIFT</b><small id="mastSubtitle">Roofline / Midtown</small></div></div><div class="topActions"><span id="balance" aria-label="Fictional credits">0 CR</span><button id="cameraMode" type="button" aria-label="Recenter camera" title="Recenter camera (C)">ORBIT</button><button id="pause" type="button" aria-label="Pause game" title="Pause (P or Esc)">Ⅱ</button></div></header>

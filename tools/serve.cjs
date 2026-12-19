@@ -11,8 +11,11 @@ types['Buildings.glb']=types['Streets.glb']=types['StreamBuildings.glb']=types['
 for(const file of fs.readdirSync(path.join(root,'haven'))){
   if(/^[a-z0-9_]+\.(jpg|png)$/.test(file))types['haven/'+file]=file.endsWith('.png')?'image/png':'image/jpeg';
 }
-const port = Number(process.argv[2] || 4173);
-if (!Number.isInteger(port) || port < 1 || port > 65535) { console.error('Use a port from 1 to 65535.'); process.exit(2); }
+const args=process.argv.slice(2);
+const autoOpen=args.length===1&&args[0]==='--open';
+if(autoOpen&&process.platform!=='win32'){console.error('Use npm start on this platform.');process.exit(2);}
+const port=autoOpen?0:Number(args[0] || 4173);
+if (!autoOpen&&(!Number.isInteger(port) || port < 1 || port > 65535 || args.length>1)) { console.error('Use a port from 1 to 65535.'); process.exit(2); }
 const server = http.createServer((req,res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, {Allow:'GET, HEAD'}); res.end(); return; }
   const url = (req.url || '/').split('?')[0];
@@ -25,4 +28,14 @@ const server = http.createServer((req,res) => {
   });
 });
 server.on('error', err => { console.error('Cannot start local server:',err.message); process.exitCode=1; });
-server.listen(port,'127.0.0.1', () => console.log('Night Shift: http://127.0.0.1:' + port + ' — Ctrl+C to stop'));
+server.listen(port,'127.0.0.1', () => {
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  console.log('Night Shift: '+url+' - Ctrl+C to stop');
+  if(autoOpen){
+    const {spawn}=require('node:child_process');
+    const explorer=path.join(process.env.SystemRoot||'C:/Windows','explorer.exe');
+    const browser=spawn(explorer,[url],{stdio:'ignore',detached:true});
+    browser.on('error',()=>console.error('Could not open the browser. Open '+url+' manually.'));
+    browser.unref();
+  }
+});

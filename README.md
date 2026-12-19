@@ -4,14 +4,14 @@
 
 Roofline opens in first person. Click once to capture the mouse. Aim at a visible surface above you, then hold left or right to attach that hand. Nearby real geometry can help a near miss. Hold both for two independent lines; release either one to keep the other. **Q** and the touch web button are single-line fallbacks. Push **W** into a reachable wall to turn a swing into a climb; **E** is an optional deliberate grip. **S** releases an automatic grip, **Space** pushes off, and **W** over a clear lip mantles. **C** explicitly recenters; **V** switches views without changing aim. The optional Delivery Shift keeps its controls.
 
-Run the local server for the detailed city. The six streamed building shapes use a compact simplified cut of the authored Midtown geometry and the same tiled materials; the streaming ring, draw budget and road/collision layout remain bounded. Generated streets reuse the Midtown asphalt, surface maps, and the same capped mirror pass. Distant blocks still use simplified geometry and distance haze. The direct-file/lite fallback still uses lightweight geometry. The original art GLBs remain unchanged; the detailed renderer aligns the resized visible roofs with the new collision heights at load time.
+Run the local server for the detailed city. The six streamed building shapes use a compact simplified cut of the authored Midtown geometry and the same tiled materials; the streaming ring, draw budget and road/collision layout remain bounded. Generated streets reuse the Midtown asphalt, surface maps, and the same capped mirror pass. Distant blocks still use simplified geometry and distance haze. Explicit Lite mode still uses lightweight geometry. The original art GLBs remain unchanged; the detailed renderer aligns the resized visible roofs with the new collision heights at load time.
 
 
 A single-player WebGL traversal playground: launch from an authored Midtown rooftop, swing from actual building ledges, and explore connected, deterministically streamed neighborhoods. The original Times Square delivery game is still available from the title and pause menus.
 
 ## Play
 
-For the detailed Blender city, use **npm start** and open **http://127.0.0.1:4173/** in a WebGL2 browser. Choose **Take to the roofs** or **Delivery shift**. The city switches to the detailed meshes once both local files load. Opening index.html directly uses the lightweight city, as does adding `?lite` to the server URL. **classic.html** is the original 2D edition.
+For the detailed Blender city on Windows, double-click **Play Roofline.cmd** with Node.js 18+ installed. It opens the full game on a free local port. Keep the launcher window open while playing. On any platform, **npm start** and **http://127.0.0.1:4173/** also work. Choose **Take to the roofs** or **Delivery shift**. The city switches to the detailed meshes once the assets load. Opening index.html directly shows these launch options instead of silently running Lite. Use its explicit Lite link or add ?lite if you want lightweight graphics. **classic.html** is the original 2D edition.
 
 For local development with Node.js 18+:
 
